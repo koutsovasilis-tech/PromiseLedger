@@ -6,7 +6,7 @@ function App() {
       
       <div style={{ marginTop: '20px' }}>
         <input 
-          type="text" 
+          type="t0ext" 
           placeholder="Γράψε την ερώτησή σου εδώ..." 
           style={{ padding: '10px', width: '300px', marginRight: '10px' }}
         />
