@@ -1,0 +1,36 @@
+services:
+  api:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app
+    depends_on:
+      - db
+      - ollama
+
+  db:
+    image: ankane/pgvector:latest  # Postgres image που έχει ενσωματωμένο το pgvector
+    environment:
+      POSTGRES_USER: maritime_user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: maritime_db
+    ports:
+      - "5432:5432"
+
+  ollama:
+    image: ollama/ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
+  # frontend:
+  #   build: ./frontend
+  #   ports:
+  #     - "3000:3000"
+  #   depends_on:
+  #     - api
+
+volumes:
+  ollama_data:
