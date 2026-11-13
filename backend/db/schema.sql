@@ -3,16 +3,16 @@ CREATE TABLE vessels(
     vessel_name varchar(100) NOT NULL,
     max_speed_knots DECIMAL(4,1),
 	fuel_efficiency_rating int
-)
+);
 
 CREATE TABLE routes(
     route_id SERIAL PRIMARY KEY,
     origin_port varchar(100) NOT NULL,
     destination_port varchar(100) NOT NULL,
-	distance_nm DECIMAL(8,2)
-    is_restricted BOOLEAN
+	distance_nm DECIMAL(8,2),
+    is_restricted BOOLEAN,
     fee NUMERIC(8,2)
-)
+);
 
 CREATE TABLE trips(
     trip_id SERIAL PRIMARY KEY,
@@ -20,7 +20,7 @@ CREATE TABLE trips(
     route_id INT REFERENCES routes(route_id),
     fuel_consumed_tons NUMERIC(6,2),
     estimated_cost NUMERIC(10,2)
-)
+);
 
 CREATE TABLE suppliers(
     supplier_id SERIAL PRIMARY KEY,
