@@ -1,3 +1,5 @@
+version: '3.8'
+
 services:
   api:
     build: ./backend
@@ -10,7 +12,7 @@ services:
       - ollama
 
   db:
-    image: ankane/pgvector:latest  # Postgres image που έχει ενσωματωμένο το pgvector
+    image: ankane/pgvector:latest
     environment:
       POSTGRES_USER: maritime_user
       POSTGRES_PASSWORD: password
@@ -25,12 +27,12 @@ services:
     volumes:
       - ollama_data:/root/.ollama
 
-  # frontend:
-  #   build: ./frontend
-  #   ports:
-  #     - "3000:3000"
-  #   depends_on:
-  #     - api
+  frontend:
+    build: ./frontend  # Βεβαιώσου ότι ο φάκελος λέγεται όντως frontend
+    ports:
+      - "5173:5173"    # Η κλασική πόρτα της React
+    depends_on:
+      - api
 
 volumes:
   ollama_data:
