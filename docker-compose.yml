@@ -1,12 +1,19 @@
-version: '3.8'
-
 services:
   api:
-    build: ./backend
+    build:
+      context: ./backend
+      secrets:
+        - pip_conf
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     ports:
       - "8000:8000"
     volumes:
       - ./backend:/app
+    environment:
+      DATABASE_URL: postgresql://maritime_user:password@db:5432/maritime_db
+      DATABASE_READONLY_URL: postgresql://ledger_ro:ledger_ro@db:5432/maritime_db
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: qwen2.5:7b
     depends_on:
       - db
       - ollama
@@ -19,6 +26,14 @@ services:
       POSTGRES_DB: maritime_db
     ports:
       - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Τρέχουν αλφαβητικά, ΜΟΝΟ στην πρώτη εκκίνηση με κενό volume.
+      # Προσαρμόστε το ./schema.sql στο πού βρίσκεται στο repo σας.
+      - ./schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./backend/sql/schema_additions.sql:/docker-entrypoint-initdb.d/02-schema_additions.sql:ro
+      - ./backend/sql/seed_core.sql:/docker-entrypoint-initdb.d/03-seed_core.sql:ro
+      - ./backend/sql/seed_promises.sql:/docker-entrypoint-initdb.d/04-seed_promises.sql:ro
 
   ollama:
     image: ollama/ollama
@@ -27,12 +42,26 @@ services:
     volumes:
       - ollama_data:/root/.ollama
 
+  ollama-init:
+    image: ollama/ollama
+    depends_on:
+      - ollama
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c", "until ollama list >/dev/null 2>&1; do sleep 2; done; ollama pull qwen2.5:7b"]
+    restart: "no"
+
   frontend:
-    build: ./frontend  # Βεβαιώσου ότι ο φάκελος λέγεται όντως frontend
+    build: ./frontend
     ports:
-      - "5173:5173"    # Η κλασική πόρτα της React
+      - "5173:5173"
     depends_on:
       - api
 
+secrets:
+  pip_conf:
+    file: ./pip.conf
+
 volumes:
+  pgdata:
   ollama_data:
