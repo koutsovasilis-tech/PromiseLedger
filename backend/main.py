@@ -1,32 +1,30 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-import psycopg2.extras
-from database import get_db_connection
 
-app = FastAPI()
+from app.routers import chat, extract, promises, recommendations, vessels
 
-# Επίτρεψε στο frontend να μιλάει με το backend
+app = FastAPI(title="Promise Ledger API")
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],  # Η πόρτα του UI
+    allow_origins=["http://localhost:5173"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+app.include_router(vessels.router)
+app.include_router(promises.router)
+app.include_router(extract.router)
+app.include_router(recommendations.router)
+app.include_router(chat.router)
+
+
 @app.get("/")
-def read_root():
+async def read_root():
     return {"status": "Smart Maritime Operations Assistant API is running"}
 
-@app.get("/vessels")
-def get_vessels():
-    try:
-        conn = get_db_connection()
-        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-        cur.execute("SELECT * FROM vessels;")
-        vessels = cur.fetchall()
-        cur.close()
-        conn.close()
-        return {"success": True, "data": vessels}
-    except Exception as e:
-        return {"success": False, "error": str(e)}
+
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
