@@ -28,9 +28,7 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      # Τρέχουν αλφαβητικά, ΜΟΝΟ στην πρώτη εκκίνηση με κενό volume.
-      # Προσαρμόστε το ./schema.sql στο πού βρίσκεται στο repo σας.
-      - ./schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./backend/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - ./backend/sql/schema_additions.sql:/docker-entrypoint-initdb.d/02-schema_additions.sql:ro
       - ./backend/sql/seed_core.sql:/docker-entrypoint-initdb.d/03-seed_core.sql:ro
       - ./backend/sql/seed_promises.sql:/docker-entrypoint-initdb.d/04-seed_promises.sql:ro
