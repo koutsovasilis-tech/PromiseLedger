@@ -2,8 +2,6 @@ services:
   api:
     build:
       context: ./backend
-      secrets:
-        - pip_conf
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     ports:
       - "8000:8000"
@@ -27,11 +25,8 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
-      - ./backend/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
-      - ./backend/sql/schema_additions.sql:/docker-entrypoint-initdb.d/02-schema_additions.sql:ro
-      - ./backend/sql/seed_core.sql:/docker-entrypoint-initdb.d/03-seed_core.sql:ro
-      - ./backend/sql/seed_promises.sql:/docker-entrypoint-initdb.d/04-seed_promises.sql:ro
+      - pgdata5:/var/lib/postgresql/data
+      - ./backend/init_db:/docker-entrypoint-initdb.d:ro
 
   ollama:
     image: ollama/ollama
@@ -41,12 +36,16 @@ services:
       - ollama_data:/root/.ollama
 
   ollama-init:
-    image: ollama/ollama
+    image: curlimages/curl:latest
     depends_on:
       - ollama
-    environment:
-      OLLAMA_HOST: http://ollama:11434
-    entrypoint: ["/bin/sh", "-c", "until ollama list >/dev/null 2>&1; do sleep 2; done; for i in 1 2 3 4 5 6 7 8 9 10; do ollama pull qwen2.5:7b && break; sleep 5; done"]
+    command: >
+      sh -c "
+      until curl -s http://ollama:11434/api/tags > /dev/null; do echo 'Waiting for Ollama...'; sleep 3; done;
+      echo 'Ollama is up! Pulling model...';
+      curl -X POST http://ollama:11434/api/pull -d '{\"name\": \"qwen2.5:7b\"}';
+      echo 'Model pulled successfully!';
+      "
     restart: "no"
 
   frontend:
@@ -56,10 +55,6 @@ services:
     depends_on:
       - api
 
-secrets:
-  pip_conf:
-    file: ./pip.conf
-
 volumes:
-  pgdata:
+  pgdata5:
   ollama_data:

@@ -1,7 +1,8 @@
 CREATE TABLE IF NOT EXISTS counterparties (
     counterparty_id SERIAL PRIMARY KEY,
     name VARCHAR(150) NOT NULL,
-    type VARCHAR(50) NOT NULL
+    type VARCHAR(50) NOT NULL,
+    UNIQUE (name, type)
 );
 
 CREATE TABLE IF NOT EXISTS promises (
@@ -12,6 +13,8 @@ CREATE TABLE IF NOT EXISTS promises (
     promised_time TIMESTAMPTZ NOT NULL,
     actual_time TIMESTAMPTZ,
     extraction_confidence NUMERIC(4,3),
+    email_sent_at TIMESTAMPTZ,
+    raw_email TEXT,
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 
