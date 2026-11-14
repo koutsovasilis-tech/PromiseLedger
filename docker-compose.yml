@@ -46,7 +46,7 @@ services:
       - ollama
     environment:
       OLLAMA_HOST: http://ollama:11434
-    entrypoint: ["/bin/sh", "-c", "until ollama list >/dev/null 2>&1; do sleep 2; done; ollama pull qwen2.5:7b"]
+    entrypoint: ["/bin/sh", "-c", "until ollama list >/dev/null 2>&1; do sleep 2; done; for i in 1 2 3 4 5 6 7 8 9 10; do ollama pull qwen2.5:7b && break; sleep 5; done"]
     restart: "no"
 
   frontend:
