@@ -9,16 +9,16 @@ load_dotenv()
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres@127.0.0.1:5432/maritime_db")
 
 COUNTERPARTIES = [
-    ("Global Bulk Terminals", "Terminal"),
-    ("Nordic Chartering AG", "Charterer"),
-    ("Aegean Logistics Ltd", "Agent"),
-    ("Pacific Energy Corp", "Shipper"),
-    ("Mediterranean Shipping Co", "Carrier"),
-    ("Panama Canal Authority", "Authority")
+    ("Global Bulk Terminals", "supplier"),
+    ("Nordic Chartering AG", "agent"),
+    ("Aegean Logistics Ltd", "agent"),
+    ("Pacific Energy Corp", "supplier"),
+    ("Mediterranean Shipping Co", "agent"),
+    ("Panama Canal Authority", "agent")
 ]
 
-PORTS = ["Rotterdam", "Sydney", "Tokyo", "Barcelona", "Buenos Aires", "Singapore", "Antwerp", "Houston"]
-PROMISE_TYPES = ["BERTH_ARRIVAL", "CARGO_READY", "PILOT_ONBOARD", "BUNKER_START"]
+PORTS = ["Rotterdam", "Antwerp", "Piraeus", "Sydney", "Tokyo", "Barcelona", "Buenos Aires", "Singapore", "Houston"]
+PROMISE_TYPES = ["berth", "eta"]
 
 def seed_promises():
     print("Starting randomized promises seed...")
@@ -26,7 +26,7 @@ def seed_promises():
     cur = conn.cursor()
 
     cur.executemany(
-        "INSERT INTO counterparties (name, type) VALUES (%s, %s) ON CONFLICT DO NOTHING;",
+        "INSERT INTO counterparties (name, type) VALUES (%s, %s) ON CONFLICT (name, type) DO NOTHING;",
         COUNTERPARTIES
     )
     conn.commit()
@@ -35,13 +35,10 @@ def seed_promises():
     cp_map = {name: cid for cid, name in cur.fetchall()}
     cp_ids = list(cp_map.values())
 
-    cur.execute("TRUNCATE TABLE recommendations, promises RESTART IDENTITY CASCADE;")
-    conn.commit()
-
     now = datetime.now(timezone.utc)
     promises_data = []
 
-    for _ in range(40):
+    for _ in range(250):
         cp_id = random.choice(cp_ids)
         port = random.choice(PORTS)
         p_type = random.choice(PROMISE_TYPES)
@@ -59,7 +56,7 @@ def seed_promises():
 
         promises_data.append((cp_id, port, p_type, promised_t, actual_t, confidence))
 
-    for _ in range(10):
+    for _ in range(150):
         cp_id = random.choice(cp_ids)
         port = random.choice(PORTS)
         p_type = random.choice(PROMISE_TYPES)
@@ -83,7 +80,7 @@ def seed_promises():
     conn.commit()
     cur.close()
     conn.close()
-    print("Successfully seeded 40 historical and 10 upcoming randomized promises for the ML model!")
+    print("Successfully seeded 250 historical and 150 upcoming randomized promises for the ML model!")
 
 if __name__ == "__main__":
     seed_promises()
@@ -94,6 +91,7 @@ DATA PROVENANCE & REAL-WORLD REFERENCES FOR SEED_PROMISES.PY:
 -----------------------------------------------------------------
 1. Core Ports (Directly matching your original seed.py & routes table):
    - Rotterdam (Europe / Netherlands)
+   - Piraeus (Europe / Greece)
    - Sydney (Australia)
    - Tokyo (Japan)
    - Barcelona (Spain / Mediterranean)
@@ -105,8 +103,8 @@ DATA PROVENANCE & REAL-WORLD REFERENCES FOR SEED_PROMISES.PY:
    - Houston (Key North American energy & cargo shipping gateway)
 
 3. Counterparties & Promise Types:
-   - Simulated real-world charterers, terminal operators, and agents 
+   - Simulated real-world agents and suppliers 
      (e.g., Global Bulk Terminals, Nordic Chartering AG, Aegean Logistics Ltd).
-   - Promise types (BERTH_ARRIVAL, CARGO_READY, PILOT_ONBOARD, BUNKER_START) 
-     directly align with the ML delay prediction model's feature expectations.
+   - Lowercase types ('agent', 'supplier') and promise types ('berth', 'eta') 
+     directly align with the static SQL baseline and ML delay prediction model.
 """
