@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     fuel_price_usd_per_ton: float = 675.0  # μέσος όρος του εύρους 600-750 στο seed.py
     wait_cost_usd_per_hour: float = 900.0   # κόστος αναμονής στο αγκυροβόλιο
     late_cost_usd_per_hour: float = 1500.0  # penalty αν χαθεί το berth window
+    # Επιλογές διαδρομής (Eco / Budget / Fast): ΠΑΡΑΔΟΧΕΣ, όχι μετρήσεις
+    operating_cost_usd_per_hour: float = 400.0   # πλήρωμα, ναύλωση, ασφάλιση κ.λπ. ανά ώρα ταξιδιού
+    co2_tons_per_ton_fuel: float = 3.114         # συντελεστής εκπομπών για βαρύ ναυτιλιακό καύσιμο
+    eco_speed_fraction: float = 0.6              # η eco επιλογή πλέει στο 60% της μέγιστης ταχύτητας
     min_speed_knots: float = 8.0
 
     # Μοντέλο καυσίμου: κατανάλωση (t/day) στη max ταχύτητα για rating=0 (baseline).
