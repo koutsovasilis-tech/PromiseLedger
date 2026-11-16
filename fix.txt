@@ -1,0 +1,19 @@
+commit 48ddc83b9c661ff4affb0131a9c1346141ec6212
+Author: George Koutsovasilis <george26112007@gmail.com>
+Date:   Tue Nov 17 00:02:20 2026 +0200
+
+    Enhance schema documentation in text2sql.py
+
+diff --git a/backend/app/services/text2sql.py b/backend/app/services/text2sql.py
+index b3ac5af..7bc1a73 100644
+--- a/backend/app/services/text2sql.py
++++ b/backend/app/services/text2sql.py
+@@ -16,7 +16,7 @@ ALLOWED_TABLES = {"vessels", "routes", "trips", "suppliers", "counterparties",
+                   "promises", "recommendations", "promise_history"}
+ 
+ SCHEMA_DOC = """PostgreSQL tables (read-only):
+-vessels(vessel_id, vessel_name, max_speed_knots, fuel_efficiency_rating)
++vessels(vessel_id, vessel_name, max_speed_knots, fuel_efficiency_rating[-10..10, higher = more fuel efficient])
+ routes(route_id, origin_port, destination_port, distance_nm, is_restricted, fee, co2_emissions_tons, eco_rating['A+'|'A'|'B'|'C'])
+ trips(trip_id, vessel_id, route_id, fuel_consumed_tons, estimated_cost)
+ suppliers(supplier_id, supplier_name, port_location_latitude, port_location_longitude, product_item, price_eur, email, phone)

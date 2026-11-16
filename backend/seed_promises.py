@@ -6,8 +6,6 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres@127.0.0.1:5432/maritime_db")
-
 COUNTERPARTIES = [
     ("Global Bulk Terminals", "supplier"),
     ("Nordic Chartering AG", "agent"),
@@ -22,7 +20,28 @@ PROMISE_TYPES = ["berth", "eta"]
 
 def seed_promises():
     print("Starting randomized promises seed...")
-    conn = psycopg2.connect(DATABASE_URL)
+    
+    # Bulletproof σύνδεση: Δοκιμάζει 3 διαφορετικά δίκτυα για να παρακάμψει το Docker DNS glitch
+    urls_to_try = [
+        "postgresql://maritime_user:password@db:5432/maritime_db",
+        "postgresql://maritime_user:password@netcompany-hackathon-db-1:5432/maritime_db",
+        "postgresql://maritime_user:password@127.0.0.1:5432/maritime_db"
+    ]
+    
+    conn = None
+    for url in urls_to_try:
+        try:
+            print(f"Δοκιμάζω σύνδεση στο: {url.split('@')[1]} ...")
+            conn = psycopg2.connect(url)
+            print("Επιτυχία!")
+            break
+        except Exception as e:
+            print(f"Σφάλμα: {e}")
+            continue
+            
+    if not conn:
+        raise Exception("Απέτυχαν όλες οι προσπάθειες. Δες τα παραπάνω errors.")
+
     cur = conn.cursor()
 
     cur.executemany(

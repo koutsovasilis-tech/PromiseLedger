@@ -1,5 +1,4 @@
 -- Συνθετικά δεδομένα (δεν είναι πραγματικοί agents). Τρέχει ΜΕΤΑ το schema_additions.sql.
-||
 INSERT INTO counterparties(name, type) VALUES
   ('Delta Shipping Agents', 'agent'),
   ('Rotterdam Maritime Agency', 'agent'),
