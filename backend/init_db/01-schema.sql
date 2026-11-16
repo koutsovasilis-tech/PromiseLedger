@@ -11,7 +11,9 @@ CREATE TABLE routes (
     destination_port VARCHAR(100) NOT NULL,
     distance_nm DECIMAL(8,2),
     is_restricted BOOLEAN,
-    fee NUMERIC(8,2)
+    fee NUMERIC(8,2),
+    co2_emissions_tons DECIMAL(8,2),
+    eco_rating VARCHAR(10)
 );
 
 CREATE TABLE trips (
@@ -26,5 +28,16 @@ CREATE TABLE suppliers (
     supplier_id SERIAL PRIMARY KEY,
     supplier_name VARCHAR(100) NOT NULL,
     port_location_latitude NUMERIC(9,6),
-    port_location_longitude NUMERIC(9,6)
+    port_location_longitude NUMERIC(9,6),
+    product_item VARCHAR(255),
+    price_eur DECIMAL(10,2),
+    email VARCHAR(255),
+    phone VARCHAR(50)
+);
+
+CREATE TABLE payment_plans(
+    plan_id SERIAL PRIMARY KEY,
+    plan_name VARCHAR(50) UNIQUE NOT NULL,
+    price_monthly DECIMAL(10,2) NOT NULL,
+    features TEXT NOT NULL
 );
