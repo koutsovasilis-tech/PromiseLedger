@@ -94,3 +94,51 @@ def optimize(voyage: Voyage, costs: CostParams, baseline_speed_knots: float) -> 
     best = min((evaluate(voyage, costs, v) for v in candidates), key=lambda p: p.cost_usd)
     feasible = voyage.available_in_hours > 0 and voyage.distance_nm / hi <= voyage.available_in_hours
     return Optimization(best=best, baseline=evaluate(voyage, costs, baseline_speed_knots), feasible=feasible)
+
+
+@dataclass(frozen=True)
+class TripPlan:
+    speed_knots: float
+    hours: float
+    fuel_tons: float
+    fuel_cost_usd: float
+    time_cost_usd: float
+
+    @property
+    def total_cost_usd(self) -> float:
+        return self.fuel_cost_usd + self.time_cost_usd
+
+
+def trip_plan(distance_nm: float, k: float, speed_knots: float, fuel_price: float, hourly_cost: float) -> TripPlan:
+    hours = distance_nm / speed_knots
+    fuel = fuel_tons(k, speed_knots, distance_nm)
+    return TripPlan(speed_knots, hours, fuel, fuel * fuel_price, hours * hourly_cost)
+
+
+# Συνολικό κόστος = καύσιμο + ώρες * ωριαίο λειτουργικό κόστος. Παράγωγος μηδέν:
+# price*k*V*D/12 = hourly*D/V^2  =>  V = (12*hourly / (price*k))^(1/3), περιορισμένο στα όρια.
+def budget_speed(k: float, v_min: float, v_max: float, fuel_price: float, hourly_cost: float) -> float:
+    if hourly_cost <= 0:
+        return v_min
+    v = (12.0 * hourly_cost / (fuel_price * k)) ** (1 / 3)
+    return min(v_max, max(v_min, v))
+
+
+# fast = μέγιστη ταχύτητα. budget = φθηνότερη συνολικά. eco = slow steaming (eco_fraction της
+# μέγιστης), αλλά ποτέ ταχύτερη από το budget, ώστε να ισχύει πάντα eco <= budget <= fast.
+def route_options(distance_nm: float, k: float, v_min: float, v_max: float, fuel_price: float,
+                  hourly_cost: float, eco_fraction: float = 0.6) -> dict[str, TripPlan]:
+    if not distance_nm > 0:
+        raise ValueError("distance_nm must be > 0")
+    if not (0 < v_min <= v_max):
+        raise ValueError("need 0 < v_min <= v_max")
+    if not k > 0 or not fuel_price > 0:
+        raise ValueError("k and fuel_price must be > 0")
+    if hourly_cost < 0:
+        raise ValueError("hourly_cost must be >= 0")
+    if not (0 < eco_fraction <= 1):
+        raise ValueError("eco_fraction must be in (0, 1]")
+    budget = budget_speed(k, v_min, v_max, fuel_price, hourly_cost)
+    eco = min(budget, max(v_min, eco_fraction * v_max))
+    speeds = {"eco": eco, "budget": budget, "fast": v_max}
+    return {name: trip_plan(distance_nm, k, v, fuel_price, hourly_cost) for name, v in speeds.items()}
