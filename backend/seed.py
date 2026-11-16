@@ -35,7 +35,7 @@ def seed_database():
             ('Piraeus', 'Singapore', 5610.0, False, 0, 230.10, 'C'),
             ('Rotterdam', 'New York', 3320.0, False, 0, 150.20, 'B'), 
             ('Shanghai', 'Los Angeles', 5680.5, False, 0, 245.00, 'C'),
-            ('Piraeus', 'Alexandria', 515.0, True, 5000, 25.40, 'A+ (Eco-Optimized)'), 
+            ('Piraeus', 'Alexandria', 515.0, True, 5000, 25.40, 'A+'), 
             ('Hamburg', 'Singapore', 8420.0, False, 0, 360.80, 'C'),
             ('Hong Kong', 'Long Beach', 6120.0, False, 0, 270.50, 'B'), 
             ('Barcelona', 'Buenos Aires', 6150.0, True, 4300, 275.00, 'B'),

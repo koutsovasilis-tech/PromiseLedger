@@ -95,3 +95,15 @@ class ChatOut(BaseModel):
     sql: str | None
     rows: list[dict[str, Any]]
     row_count: int
+
+class ScoreboardOut(BaseModel):
+    total_completed_trips: int
+    on_time_count: int
+    delayed_count: int
+    avg_delay_hours: float
+    accuracy_percentage: float
+
+class PromiseOutcomeResponse(BaseModel):
+    status: str
+    promise_id: int
+    actual_time: datetime

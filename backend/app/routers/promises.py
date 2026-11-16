@@ -1,3 +1,5 @@
+from app.schemas import OptimizeOut, OptimizeRequest, OutcomeRequest, PredictionOut, ScoreboardOut
+
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -122,3 +124,36 @@ async def optimize(promise_id: int, req: OptimizeRequest, session: AsyncSession 
         assumptions={"fuel_price_usd_per_ton": fuel_price, "wait_cost_usd_per_hour": settings.wait_cost_usd_per_hour,
                      "late_cost_usd_per_hour": settings.late_cost_usd_per_hour, "fuel_constant_k": k,
                      "distance_nm": distance, "prediction_basis": pred.basis})
+
+
+@router.get("/scoreboard", response_model=ScoreboardOut)
+async def get_scoreboard(session: AsyncSession = Depends(get_session)):
+    """
+    Συγκρίνει το Promised Time με το Actual Time και εξάγει 
+    τα KPIs (πόσα άργησαν, μέσος χρόνος καθυστέρησης) για το UI.
+    """
+    row = (await session.execute(text(
+        """SELECT 
+            COUNT(*) as total_completed,
+            COUNT(CASE WHEN EXTRACT(EPOCH FROM (actual_time - promised_time))/3600.0 > 1 THEN 1 END) as delayed_count,
+            COUNT(CASE WHEN EXTRACT(EPOCH FROM (actual_time - promised_time))/3600.0 <= 1 THEN 1 END) as on_time_count,
+            COALESCE(AVG(CASE WHEN EXTRACT(EPOCH FROM (actual_time - promised_time))/3600.0 > 1 
+                         THEN EXTRACT(EPOCH FROM (actual_time - promised_time))/3600.0 
+                         ELSE NULL END), 0) as avg_delay_hours
+           FROM promises 
+           WHERE actual_time IS NOT NULL"""
+    ))).mappings().first()
+
+    total = row["total_completed"]
+    on_time = row["on_time_count"]
+    delayed = row["delayed_count"]
+    avg_delay = float(row["avg_delay_hours"])
+    accuracy = (on_time / total * 100) if total > 0 else 0.0
+
+    return ScoreboardOut(
+        total_completed_trips=total,
+        on_time_count=on_time,
+        delayed_count=delayed,
+        avg_delay_hours=round(avg_delay, 1),
+        accuracy_percentage=round(accuracy, 1)
+    )
