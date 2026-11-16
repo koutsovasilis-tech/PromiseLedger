@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.routers import chat, extract, promises, recommendations, vessels
+from app.routers import chat, extract, promises, recommendations, routes, vessels
 
 app = FastAPI(title="Promise Ledger API")
 
@@ -14,6 +14,7 @@ app.add_middleware(
 )
 
 app.include_router(vessels.router)
+app.include_router(routes.router)
 app.include_router(promises.router)
 app.include_router(extract.router)
 app.include_router(recommendations.router)
