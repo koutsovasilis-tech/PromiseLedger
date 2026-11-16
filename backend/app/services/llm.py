@@ -22,7 +22,7 @@ async def _chat(system: str, user: str, fmt: dict | None = None) -> str:
     if fmt is not None:
         payload["format"] = fmt  # JSON schema → structured output
     try:
-        async with httpx.AsyncClient(timeout=settings.llm_timeout_s) as client:
+        async with httpx.AsyncClient(timeout=settings.llm_timeout_s, trust_env=False) as client:
             r = await client.post(f"{settings.ollama_url}/api/chat", json=payload)
             r.raise_for_status()
         return r.json()["message"]["content"]
