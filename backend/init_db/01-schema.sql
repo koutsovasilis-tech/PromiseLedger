@@ -41,3 +41,11 @@ CREATE TABLE payment_plans(
     price_monthly DECIMAL(10,2) NOT NULL,
     features TEXT NOT NULL
 );
+
+
+-- Δημιουργία Read-Only Χρήστη για το LLM
+CREATE USER ledger_ro WITH PASSWORD 'ledger_ro';
+GRANT CONNECT ON DATABASE maritime_db TO ledger_ro;
+GRANT USAGE ON SCHEMA public TO ledger_ro;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO ledger_ro;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO ledger_ro;
