@@ -1,14 +1,14 @@
 INSERT INTO vessels (vessel_name, max_speed_knots, fuel_efficiency_rating) VALUES
-  ('MV Aegean Wing', 21, 90),
-  ('MV Trident Strider', 19, 81),
-  ('MV East Pearl', 22, 76),
-  ('MV Horizon Feather', 18, 85),
-  ('MV Flying Strait', 20, 88),
-  ('MV Delta Cruiser', 23, 91),
-  ('MV Gliding Waves', 17, 86),
-  ('MV Float Drifter', 26, 83),
-  ('MV Crystal Nomad', 21, 88),
-  ('MV Archipelago Cross', 23, 92);
+  ('MV Aegean Wing', 21, 8),
+  ('MV Trident Strider', 19, -4),
+  ('MV East Pearl', 22, -10),
+  ('MV Horizon Feather', 18, 1),
+  ('MV Flying Strait', 20, 5),
+  ('MV Delta Cruiser', 23, 9),
+  ('MV Gliding Waves', 17, 3),
+  ('MV Float Drifter', 26, -1),
+  ('MV Crystal Nomad', 21, 5),
+  ('MV Archipelago Cross', 23, 10);
 
 INSERT INTO routes (origin_port, destination_port, distance_nm, is_restricted, fee, co2_emissions_tons, eco_rating) VALUES
   ('Piraeus', 'Rotterdam', 2840.5, FALSE, 0, 128.5, 'B'),
