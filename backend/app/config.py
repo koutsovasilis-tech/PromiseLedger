@@ -31,9 +31,11 @@ class Settings(BaseSettings):
     eco_speed_fraction: float = 0.6              # η eco επιλογή πλέει στο 60% της μέγιστης ταχύτητας
     min_speed_knots: float = 8.0
 
-    # Μοντέλο καυσίμου: κατανάλωση (t/day) στη max ταχύτητα για rating=0 (baseline).
-    # ΠΑΡΑΔΟΧΗ μέχρι να έχουμε πραγματικά δεδομένα ανά πλοίο.
-    reference_tons_per_day_at_max: float = 35.0
+    # Μοντέλο καυσίμου (ΠΑΡΑΔΟΧΕΣ): κατανάλωση (t/day) στη max ταχύτητα ενός πλοίου με rating 0.
+    reference_tons_per_day_at_max: float = 20.0
+    # Το fuel_efficiency_rating είναι ήδη βαθμός -10 (σπάταλο) .. +10 (αποδοτικό).
+    # Πόσο αλλάζει η κατανάλωση στα άκρα της κλίμακας (0.15 = ±15%).
+    rating_effect: float = 0.15
 
     # Πρόβλεψη καθυστέρησης
     shrinkage_pseudo_obs: float = 5.0  # "βάρος" του prior σε ισοδύναμες παρατηρήσεις
