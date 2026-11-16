@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Polyline } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
@@ -14,55 +14,78 @@ let DefaultIcon = L.icon({
 });
 L.Marker.prototype.options.icon = DefaultIcon;
 
+const API_URL = 'http://localhost:8000';
+
+const ROUTE = {
+  label: 'Piraeus ➔ Santorini',
+  distance_nm: 127,
+  coords: [
+    [37.9430, 23.6464], // Πειραιάς
+    [37.6000, 24.3000], // Θαλάσσιο πέρασμα Κέας
+    [37.4415, 24.9458], // Σύρος
+    [37.1000, 25.3833], // Νάξος
+    [36.3932, 25.4615]  // Σαντορίνη
+  ]
+};
+
+const OPTION_META = {
+  eco: { key: 'eco', color: '#34d399' },
+  fast: { key: 'fast', color: '#60a5fa' },
+  cost: { key: 'budget', color: '#fbbf24' }
+};
+
+function fmtDuration(hours) {
+  let h = Math.floor(hours);
+  let m = Math.round((hours - h) * 60);
+  if (m === 60) {
+    h += 1;
+    m = 0;
+  }
+  return `${h}h ${String(m).padStart(2, '0')}m`;
+}
+
 export default function MapComponent() {
   const [activeFilter, setActiveFilter] = useState('eco'); // 'eco' | 'fast' | 'cost'
 
-  const routeData = {
-    eco: { 
-      title: '🌱 Eco-Optimized Route (Min Fuel)', 
-      route: 'Piraeus ➔ Milos Sea Lane ➔ Heraklion', 
-      time: '14h 30m', 
-      fuel: '11.2 Tons CO2', 
-      cost: '€4,200',
-      coords: [
-        [37.9430, 23.6464], // Πειραιάς
-        [37.5500, 23.8500], // Ανατολικά από Αίγινα / Σούνιο 
-        [36.7240, 24.4442], // Μήλος
-        [36.0000, 24.8000], // Ανοιχτό Κρητικό Πέλαγος
-        [35.3387, 25.1442]  // Ηράκλειο
-      ],
-      color: '#34d399' 
-    },
-    fast: { 
-      title: '⚡ Fastest Express Route', 
-      route: 'Piraeus ➔ Central Aegean Channel ➔ Rhodes', 
-      time: '9h 15m', 
-      fuel: '24.8 Tons CO2', 
-      cost: '€8,900',
-      coords: [
-        [37.9430, 23.6464], // Πειραιάς
-        [37.6000, 24.5000], // Σαρωνικός / ανοιχτά
-        [37.1000, 25.8000], // Κεντρικό Αιγαίο
-        [36.4401, 28.2225]  // Ρόδος
-      ],
-      color: '#60a5fa' 
-    },
-    cost: { 
-      title: '💰 Lowest Financial Cost Route', 
-      route: 'Piraeus ➔ Syros ➔ Naxos ➔ Santorini', 
-      time: '16h 00m', 
-      fuel: '13.5 Tons CO2', 
-      cost: '€3,650',
-      coords: [
-        [37.9430, 23.6464], // Πειραιάς
-        [37.6000, 24.3000], // Θαλάσσιο πέρασμα Κέας
-        [37.4415, 24.9458], // Σύρος
-        [37.1000, 25.3833], // Νάξος
-        [36.3932, 25.4615]  // Σαντορίνη
-      ],
-      color: '#fbbf24' 
-    }
-  };
+  const [vessels, setVessels] = useState([]);
+  const [vesselId, setVesselId] = useState('');
+  const [options, setOptions] = useState(null);
+  const [assumptions, setAssumptions] = useState(null);
+  const [optionsError, setOptionsError] = useState('');
+
+  useEffect(() => {
+    fetch(`${API_URL}/vessels`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.success && d.data.length > 0) {
+          setVessels(d.data);
+          setVesselId(String(d.data[0].vessel_id));
+        } else {
+          setOptionsError('Δεν υπάρχουν πλοία στη βάση. Φορτώστε πρώτα τα δεδομένα (seed).');
+        }
+      })
+      .catch(() => setOptionsError(`Δεν μπορώ να φτάσω στο API (${API_URL}). Τρέχει;`));
+  }, []);
+
+  useEffect(() => {
+    if (!vesselId) return;
+    setOptions(null);
+    setOptionsError('');
+    fetch(`${API_URL}/route-options`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ vessel_id: Number(vesselId), distance_nm: ROUTE.distance_nm })
+    })
+      .then((r) => {
+        if (!r.ok) throw new Error('bad status');
+        return r.json();
+      })
+      .then((d) => {
+        setOptions(Object.fromEntries(d.options.map((o) => [o.key, o])));
+        setAssumptions(d.assumptions);
+      })
+      .catch(() => setOptionsError('Δεν ήταν δυνατός ο υπολογισμός των επιλογών διαδρομής.'));
+  }, [vesselId]);
 
   const ships = [
     { id: 1, name: 'M/V Blue Star 1', lat: 37.9430, lon: 23.6464, speed: '18.5 knots', status: 'On Course', fuel: '12.4 t/day' },
@@ -71,7 +94,16 @@ export default function MapComponent() {
   ];
 
   const [selectedShip, setSelectedShip] = useState(ships[0]);
-  const currentRoute = routeData[activeFilter];
+  const meta = OPTION_META[activeFilter];
+  const opt = options ? options[meta.key] : null;
+  const currentRoute = {
+    route: opt ? `${ROUTE.label} · ${opt.speed_knots.toFixed(1)} κόμβοι` : ROUTE.label,
+    time: opt ? fmtDuration(opt.hours) : '…',
+    fuel: opt ? `${opt.co2_tons.toFixed(1)} t CO2 (${opt.fuel_tons.toFixed(2)} t καύσιμο)` : '…',
+    cost: opt ? `$${Math.round(opt.total_cost_usd).toLocaleString('en-US')}` : '…',
+    coords: ROUTE.coords,
+    color: meta.color
+  };
 
   return (
     <div style={{ 
@@ -132,6 +164,17 @@ export default function MapComponent() {
             }}>
             💰 Lowest Cost
           </button>
+          {vessels.length > 0 && (
+            <select
+              value={vesselId}
+              onChange={(e) => setVesselId(e.target.value)}
+              style={{ marginLeft: 'auto', background: '#1e293b', color: '#94a3b8', border: '1px solid #334155', borderRadius: '6px', fontSize: '11px', padding: '4px 8px' }}
+            >
+              {vessels.map((v) => (
+                <option key={v.vessel_id} value={v.vessel_id}>{v.vessel_name}</option>
+              ))}
+            </select>
+          )}
         </div>
       </div>
 
@@ -145,6 +188,15 @@ export default function MapComponent() {
           <span>Fuel/CO2: <b style={{ color: '#34d399' }}>{currentRoute.fuel}</b></span>
           <span>Est. Cost: <b style={{ color: '#fbbf24' }}>{currentRoute.cost}</b></span>
         </div>
+        {optionsError && <div style={{ color: '#fca5a5', fontSize: '11px' }}>{optionsError}</div>}
+        {assumptions && opt && (
+          <div style={{ color: '#64748b', fontSize: '10px' }}>
+            Υπολογισμός από το μοντέλο καυσίμου · καύσιμο ${assumptions.fuel_price_usd_per_ton}/t · λειτουργικό κόστος ${assumptions.operating_cost_usd_per_hour}/ώρα
+          </div>
+        )}
+        {opt && opt.same_speed_as && (
+          <div style={{ color: '#fbbf24', fontSize: '10px' }}>Με αυτές τις παραδοχές η ταχύτητα ταυτίζεται με την επιλογή Budget.</div>
+        )}
       </div>
 
       {/* Real Map Container */}
