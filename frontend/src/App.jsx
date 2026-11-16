@@ -4,6 +4,7 @@ import ChatComponent from './components/ChatComponent';
 import SupplierCatalog from './components/SupplierCatalog';
 import UpgradeModal from './components/UpgradeModal';
 import LoginModal from './components/LoginModal';
+import PromisePanel from './components/PromisePanel';
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -123,6 +124,10 @@ export default function App() {
             </h2>
             <ChatComponent />
           </div>
+        </div>
+
+        <div style={{ marginTop: '25px' }}>
+          <PromisePanel />
         </div>
 
         <SupplierCatalog />
