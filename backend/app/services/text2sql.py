@@ -16,7 +16,7 @@ ALLOWED_TABLES = {"vessels", "routes", "trips", "suppliers", "counterparties",
                   "promises", "recommendations", "promise_history"}
 
 SCHEMA_DOC = """PostgreSQL tables (read-only):
-vessels(vessel_id, vessel_name, max_speed_knots, fuel_efficiency_rating)
+vessels(vessel_id, vessel_name, max_speed_knots, fuel_efficiency_rating[-10..10, higher = more fuel efficient])
 routes(route_id, origin_port, destination_port, distance_nm, is_restricted, fee, co2_emissions_tons, eco_rating['A+'|'A'|'B'|'C'])
 trips(trip_id, vessel_id, route_id, fuel_consumed_tons, estimated_cost)
 suppliers(supplier_id, supplier_name, port_location_latitude, port_location_longitude, product_item, price_eur, email, phone)
