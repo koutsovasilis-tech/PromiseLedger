@@ -194,6 +194,11 @@ export default function MapComponent() {
             Υπολογισμός από το μοντέλο καυσίμου · καύσιμο ${assumptions.fuel_price_usd_per_ton}/t · λειτουργικό κόστος ${assumptions.operating_cost_usd_per_hour}/ώρα
           </div>
         )}
+        {assumptions && opt && (
+          <div style={{ color: '#64748b', fontSize: '10px' }}>
+            Περιλαμβάνει κόστος EU ETS ${Math.round(opt.carbon_cost_usd)} ({Math.round(assumptions.ets_scope_factor * 100)}% των εκπομπών, ${assumptions.eua_price_per_ton}/t CO2)
+          </div>
+        )}
         {opt && opt.same_speed_as && (
           <div style={{ color: '#fbbf24', fontSize: '10px' }}>Με αυτές τις παραδοχές η ταχύτητα ταυτίζεται με την επιλογή Budget.</div>
         )}
