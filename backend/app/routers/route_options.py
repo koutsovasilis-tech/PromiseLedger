@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.db import get_session
 from app.services.fuel_model import vessel_k
-from optimizer import route_options
+from optimizer import calculate_total_voyage_cost, carbon_cost, eu_ets_scope_factor, route_options
 
 router = APIRouter(tags=["route-options"])
 
@@ -19,6 +19,9 @@ class RouteOptionsRequest(BaseModel):
     port_fee_usd: float = Field(0, ge=0)
     operating_cost_usd_per_hour: float | None = Field(None, ge=0)
     fuel_price_usd_per_ton: float | None = Field(None, gt=0)
+    origin_in_eu: bool = True
+    destination_in_eu: bool = True
+    eua_price_per_ton: float | None = Field(None, ge=0)
 
 
 @router.post("/route-options")
@@ -37,20 +40,28 @@ async def get_route_options(req: RouteOptionsRequest, session: AsyncSession = De
     price = req.fuel_price_usd_per_ton or settings.fuel_price_usd_per_ton
     hourly = (settings.operating_cost_usd_per_hour if req.operating_cost_usd_per_hour is None
               else req.operating_cost_usd_per_hour)
+    eua = settings.eua_price_per_ton if req.eua_price_per_ton is None else req.eua_price_per_ton
+    scope = eu_ets_scope_factor(req.origin_in_eu, req.destination_in_eu)
+    carbon_per_ton_fuel = carbon_cost(settings.co2_tons_per_ton_fuel, scope, eua)
 
     try:
-        plans = route_options(req.distance_nm, k, v_min, v_max, price, hourly, settings.eco_speed_fraction)
+        plans = route_options(req.distance_nm, k, v_min, v_max, price, hourly,
+                              settings.eco_speed_fraction, carbon_per_ton_fuel)
     except ValueError as e:
         raise HTTPException(422, str(e))
 
+    def totals(p):
+        co2 = p.fuel_tons * settings.co2_tons_per_ton_fuel
+        fuel_and_carbon = calculate_total_voyage_cost(p.fuel_tons, price, co2, scope_factor=scope,
+                                                      eua_price_per_ton=eua)
+        return co2, carbon_cost(co2, scope, eua), fuel_and_carbon + p.time_cost_usd + req.port_fee_usd
+
     fast = plans["fast"]
-    fast_total = fast.total_cost_usd + req.port_fee_usd
-    fast_co2 = fast.fuel_tons * settings.co2_tons_per_ton_fuel
+    fast_co2, _, fast_total = totals(fast)
     options = []
     for key in ("eco", "budget", "fast"):
         p = plans[key]
-        co2 = p.fuel_tons * settings.co2_tons_per_ton_fuel
-        total = p.total_cost_usd + req.port_fee_usd
+        co2, carbon, total = totals(p)
         options.append({
             "key": key,
             "label": LABELS[key],
@@ -59,6 +70,7 @@ async def get_route_options(req: RouteOptionsRequest, session: AsyncSession = De
             "fuel_tons": round(p.fuel_tons, 3),
             "co2_tons": round(co2, 3),
             "fuel_cost_usd": round(p.fuel_cost_usd, 2),
+            "carbon_cost_usd": round(carbon, 2),
             "time_cost_usd": round(p.time_cost_usd, 2),
             "port_fee_usd": round(req.port_fee_usd, 2),
             "total_cost_usd": round(total, 2),
@@ -76,6 +88,8 @@ async def get_route_options(req: RouteOptionsRequest, session: AsyncSession = De
             "fuel_price_usd_per_ton": price,
             "operating_cost_usd_per_hour": hourly,
             "co2_tons_per_ton_fuel": settings.co2_tons_per_ton_fuel,
+            "ets_scope_factor": scope,
+            "eua_price_per_ton": eua,
             "eco_speed_fraction_of_max": settings.eco_speed_fraction,
             "min_speed_knots": v_min,
             "fuel_constant_k": k,
