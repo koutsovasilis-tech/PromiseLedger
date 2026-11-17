@@ -127,7 +127,8 @@ def budget_speed(k: float, v_min: float, v_max: float, fuel_price: float, hourly
 # fast = μέγιστη ταχύτητα. budget = φθηνότερη συνολικά. eco = slow steaming (eco_fraction της
 # μέγιστης), αλλά ποτέ ταχύτερη από το budget, ώστε να ισχύει πάντα eco <= budget <= fast.
 def route_options(distance_nm: float, k: float, v_min: float, v_max: float, fuel_price: float,
-                  hourly_cost: float, eco_fraction: float = 0.6) -> dict[str, TripPlan]:
+                  hourly_cost: float, eco_fraction: float = 0.6,
+                  carbon_per_ton_fuel: float = 0.0) -> dict[str, TripPlan]:
     if not distance_nm > 0:
         raise ValueError("distance_nm must be > 0")
     if not (0 < v_min <= v_max):
@@ -138,7 +139,11 @@ def route_options(distance_nm: float, k: float, v_min: float, v_max: float, fuel
         raise ValueError("hourly_cost must be >= 0")
     if not (0 < eco_fraction <= 1):
         raise ValueError("eco_fraction must be in (0, 1]")
-    budget = budget_speed(k, v_min, v_max, fuel_price, hourly_cost)
+    if carbon_per_ton_fuel < 0:
+        raise ValueError("carbon_per_ton_fuel must be >= 0")
+    # Το κόστος άνθρακα είναι ανάλογο του καυσίμου, άρα μπαίνει στην "ενεργή" τιμή καυσίμου του Budget.
+    # Τα TripPlan κρατούν καύσιμο και χρόνο, και ο άνθρακας προστίθεται από τον καλούντα.
+    budget = budget_speed(k, v_min, v_max, fuel_price + carbon_per_ton_fuel, hourly_cost)
     eco = min(budget, max(v_min, eco_fraction * v_max))
     speeds = {"eco": eco, "budget": budget, "fast": v_max}
     return {name: trip_plan(distance_nm, k, v, fuel_price, hourly_cost) for name, v in speeds.items()}
