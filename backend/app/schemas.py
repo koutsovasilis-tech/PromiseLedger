@@ -107,3 +107,30 @@ class PromiseOutcomeResponse(BaseModel):
     status: str
     promise_id: int
     actual_time: datetime
+
+
+# ---------- Trip planning ----------
+class TripPlanRequest(BaseModel):
+    origin: list[float] = Field(min_length=2, max_length=2)       # [lon, lat]
+    destination: list[float] = Field(min_length=2, max_length=2)  # [lon, lat]
+    active_blockages: list[str] = []                              # e.g. ["hormuz", "suez"]
+    max_speed_knots: float = Field(20.0, gt=0)
+    fuel_efficiency_rating: int | None = None
+    fuel_price_usd_per_ton: float | None = Field(None, gt=0)
+    time_cost_usd_per_hour: float | None = Field(None, ge=0)
+
+
+# ---------- Safety monitoring ----------
+class VoyageCreate(BaseModel):
+    vessel_id: int
+    origin: list[float] = Field(min_length=2, max_length=2)       # [lon, lat]
+    destination: list[float] = Field(min_length=2, max_length=2)  # [lon, lat]
+    active_blockages: list[str] = []
+    option: Literal["STANDARD", "ECO-FRIENDLY", "BUDGET-OPTIMIZED"] = "STANDARD"
+    departed_at: datetime | None = None  # default: now
+
+
+class PositionReport(BaseModel):
+    lon: float = Field(ge=-180, le=180)
+    lat: float = Field(ge=-90, le=90)
+    timestamp: datetime | None = None  # time of the AIS fix; default: now

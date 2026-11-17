@@ -25,10 +25,6 @@ class Settings(BaseSettings):
     fuel_price_usd_per_ton: float = 675.0  # μέσος όρος του εύρους 600-750 στο seed.py
     wait_cost_usd_per_hour: float = 900.0   # κόστος αναμονής στο αγκυροβόλιο
     late_cost_usd_per_hour: float = 1500.0  # penalty αν χαθεί το berth window
-    # Επιλογές διαδρομής (Eco / Budget / Fast): ΠΑΡΑΔΟΧΕΣ, όχι μετρήσεις
-    operating_cost_usd_per_hour: float = 400.0   # πλήρωμα, ναύλωση, ασφάλιση κ.λπ. ανά ώρα ταξιδιού
-    co2_tons_per_ton_fuel: float = 3.114         # συντελεστής εκπομπών για βαρύ ναυτιλιακό καύσιμο
-    eco_speed_fraction: float = 0.6              # η eco επιλογή πλέει στο 60% της μέγιστης ταχύτητας
     min_speed_knots: float = 8.0
 
     # Μοντέλο καυσίμου: κατανάλωση (t/day) στη max ταχύτητα για rating=0 (baseline).
@@ -38,6 +34,30 @@ class Settings(BaseSettings):
     # Πρόβλεψη καθυστέρησης
     shrinkage_pseudo_obs: float = 5.0  # "βάρος" του prior σε ισοδύναμες παρατηρήσεις
     min_prior_samples: int = 5
+
+    # Καιρός (Open-Meteo): πόσα σημεία της διαδρομής δειγματοληπτούνται (ένα batch request)
+    weather_samples: int = 8
+    weather_timeout_s: float = 5.0
+
+    # Safety / Dark Fleet monitoring
+    monitor_enabled: bool = True
+    monitor_interval_s: float = 60.0
+    eta_buffer_min_hours: float = 2.0        # safety buffer πάνω από το ETA = max(min, fraction * διάρκεια)
+    eta_buffer_fraction: float = 0.10
+    severe_overdue_multiplier: float = 2.0   # overdue > buffer * αυτό => critical (siren)
+    ais_blackout_minutes: float = 90.0       # σιωπή AIS πάνω από αυτό => blackout
+    dark_fleet_blackout_hours: float = 6.0   # blackout τόσο μακρύ => ύποπτο dark fleet
+    route_deviation_nm: float = 50.0         # τελευταία γνωστή θέση τόσο μακριά από τη διαδρομή => ύποπτο
+    max_speed_jump_factor: float = 1.5       # implied speed > max_speed * αυτό => AIS spoofing/anomaly
+    arrival_radius_nm: float = 5.0
+    alert_cooldown_minutes: float = 60.0     # δεν ξαναστέλνουμε ίδιο alert μέσα σε αυτό το διάστημα
+
+    # Pushover (https://pushover.net/api) — κενά => οι ειδοποιήσεις απενεργοποιούνται (καταγράφονται μόνο)
+    pushover_app_token: str = ""
+    pushover_user_key: str = ""
+    pushover_retry_s: int = 3               # priority 2: ξαναχτυπάει κάθε τόσα sec (min 30) ...
+    pushover_expire_s: int = 3600            # ... μέχρι να γίνει acknowledge ή να περάσει αυτό (max 10800)
+    pushover_timeout_s: float = 10.0
 
     # Text-to-SQL
     sql_row_limit: int = 200

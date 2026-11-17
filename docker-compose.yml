@@ -7,6 +7,8 @@ services:
       - "8000:8000"
     volumes:
       - ./backend:/app
+    env_file:
+      - .env
     environment:
       DATABASE_URL: postgresql://maritime_user:password@db:5432/maritime_db
       DATABASE_READONLY_URL: postgresql://ledger_ro:ledger_ro@db:5432/maritime_db
