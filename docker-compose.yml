@@ -12,6 +12,8 @@ services:
       DATABASE_READONLY_URL: postgresql://ledger_ro:ledger_ro@db:5432/maritime_db
       OLLAMA_URL: http://ollama:11434
       OLLAMA_MODEL: qwen2.5:7b
+      PUSHOVER_APP_TOKEN: ${PUSHOVER_APP_TOKEN:-}
+      PUSHOVER_USER_KEY: ${PUSHOVER_USER_KEY:-}
     depends_on:
       - db
       - ollama

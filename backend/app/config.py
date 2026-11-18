@@ -9,8 +9,6 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://postgres@localhost:5432/maritime_db"
     database_readonly_url: str = "postgresql://ledger_ro:ledger_ro@localhost:5432/maritime_db"
 
-    # Το database.py των teammates χρησιμοποιεί σκέτο postgresql:// (psycopg2).
-    # Εμείς τρέχουμε async, οπότε προσθέτουμε αυτόματα τον driver asyncpg.
     @field_validator("database_url", "database_readonly_url")
     @classmethod
     def _use_asyncpg(cls, v: str) -> str:
@@ -21,28 +19,47 @@ class Settings(BaseSettings):
     ollama_model: str = "qwen2.5:7b"
     llm_timeout_s: float = 120.0
 
-    # Οικονομικά (παραδοχές, όλα overridable ανά request ή μέσω env)
-    fuel_price_usd_per_ton: float = 675.0  # μέσος όρος του εύρους 600-750 στο seed.py
-    wait_cost_usd_per_hour: float = 900.0   # κόστος αναμονής στο αγκυροβόλιο
-    late_cost_usd_per_hour: float = 1500.0  # penalty αν χαθεί το berth window
-    # Επιλογές διαδρομής (Eco / Budget / Fast): ΠΑΡΑΔΟΧΕΣ, όχι μετρήσεις
-    operating_cost_usd_per_hour: float = 400.0   # πλήρωμα, ναύλωση, ασφάλιση κ.λπ. ανά ώρα ταξιδιού
-    co2_tons_per_ton_fuel: float = 3.114         # συντελεστής εκπομπών για βαρύ ναυτιλιακό καύσιμο
-    # Τιμή δικαιώματος εκπομπών EU ETS ανά t CO2, στο ίδιο νόμισμα με τα υπόλοιπα κόστη του μοντέλου.
-    # ΠΑΡΑΔΟΧΗ: στην πράξη το EUA τιμολογείται σε ευρώ και η τιμή του κυμαίνεται.
+    # Οικονομικά & EU ETS
+    fuel_price_usd_per_ton: float = 675.0
+    wait_cost_usd_per_hour: float = 900.0
+    late_cost_usd_per_hour: float = 1500.0
+    operating_cost_usd_per_hour: float = 400.0
+    co2_tons_per_ton_fuel: float = 3.114
     eua_price_per_ton: float = 75.0
-    eco_speed_fraction: float = 0.6              # η eco επιλογή πλέει στο 60% της μέγιστης ταχύτητας
+    eco_speed_fraction: float = 0.6
     min_speed_knots: float = 8.0
 
-    # Μοντέλο καυσίμου (ΠΑΡΑΔΟΧΕΣ): κατανάλωση (t/day) στη max ταχύτητα ενός πλοίου με rating 0.
+    # Μοντέλο καυσίμου (-10 έως +10 rating)
     reference_tons_per_day_at_max: float = 20.0
-    # Το fuel_efficiency_rating είναι ήδη βαθμός -10 (σπάταλο) .. +10 (αποδοτικό).
-    # Πόσο αλλάζει η κατανάλωση στα άκρα της κλίμακας (0.15 = ±15%).
     rating_effect: float = 0.15
 
     # Πρόβλεψη καθυστέρησης
-    shrinkage_pseudo_obs: float = 5.0  # "βάρος" του prior σε ισοδύναμες παρατηρήσεις
+    shrinkage_pseudo_obs: float = 5.0
     min_prior_samples: int = 5
+
+    # Καιρός (Open-Meteo)
+    weather_samples: int = 8
+    weather_timeout_s: float = 5.0
+
+    # Safety / Dark Fleet monitoring
+    monitor_enabled: bool = True
+    monitor_interval_s: float = 60.0
+    eta_buffer_min_hours: float = 2.0
+    eta_buffer_fraction: float = 0.10
+    severe_overdue_multiplier: float = 2.0
+    ais_blackout_minutes: float = 90.0
+    dark_fleet_blackout_hours: float = 6.0
+    route_deviation_nm: float = 50.0
+    max_speed_jump_factor: float = 1.5
+    arrival_radius_nm: float = 5.0
+    alert_cooldown_minutes: float = 60.0
+
+    # Pushover
+    pushover_app_token: str = ""
+    pushover_user_key: str = ""
+    pushover_retry_s: int = 30
+    pushover_expire_s: int = 3600
+    pushover_timeout_s: float = 10.0
 
     # Text-to-SQL
     sql_row_limit: int = 200

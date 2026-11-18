@@ -11,3 +11,5 @@ python-dateutil
 numpy
 sqlglot
 pytest
+requests
+searoute

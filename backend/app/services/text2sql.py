@@ -45,9 +45,11 @@ Return JSON: {{"sql": "..."}}"""
 
 SQL_SCHEMA = {"type": "object", "properties": {"sql": {"type": "string"}}, "required": ["sql"]}
 
-ANSWER_SYSTEM = """You answer the user's question using ONLY the SQL result rows provided.
-Reply in the same language as the question, concisely. If there are no rows, say there is no data.
-Never add facts that are not in the rows."""
+ANSWER_SYSTEM = """You summarize SQL query results to answer the user's question.
+- The provided JSON rows are ALREADY filtered by the database to match the user's question.
+- If the rows list is NOT empty, you MUST present the data from the rows clearly. NEVER say there is no data when rows are present.
+- Only say there are no results if the rows list is completely empty ([]).
+- ALWAYS reply in the exact same language as the user's Question (e.g., if the question is in Greek, reply ONLY in Greek)."""
 
 
 _UNQUOTED_LIKE = re.compile(r"\b(ilike|like)\s+(?![\'\"(])(\w*%[\w%]*)", re.IGNORECASE)
