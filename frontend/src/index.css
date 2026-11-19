@@ -1,68 +1,155 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
 :root {
-  font-family: Inter, system-ui, Avenir, Helvetica, Arial, sans-serif;
-  line-height: 1.5;
-  font-weight: 400;
-
-  color-scheme: light dark;
-  color: rgba(255, 255, 255, 0.87);
-  background-color: #242424;
-
-  font-synthesis: none;
+  color-scheme: dark;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-a {
-  font-weight: 500;
-  color: #646cff;
-  text-decoration: inherit;
-}
-a:hover {
-  color: #535bf2;
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
 }
 
 body {
-  margin: 0;
-  display: flex;
-  place-items: center;
-  min-width: 320px;
-  min-height: 100vh;
+  background: #020617; /* slate-950 */
+  color: #f1f5f9; /* slate-100 */
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
 }
 
-h1 {
-  font-size: 3.2em;
-  line-height: 1.1;
+/* One clean, visible focus style for every interactive element (never removed without a replacement). */
+:focus-visible {
+  outline: 2px solid #22d3ee; /* cyan-400 */
+  outline-offset: 2px;
 }
 
-button {
-  border-radius: 8px;
-  border: 1px solid transparent;
-  padding: 0.6em 1.2em;
-  font-size: 1em;
-  font-weight: 500;
-  font-family: inherit;
-  background-color: #1a1a1a;
+/* Tailwind v4 preflight uses the default cursor on buttons. */
+button:not(:disabled),
+[role="button"]:not([aria-disabled="true"]) {
   cursor: pointer;
-  transition: border-color 0.25s;
 }
-button:hover {
-  border-color: #646cff;
-}
-button:focus,
-button:focus-visible {
-  outline: 4px auto -webkit-focus-ring-color;
+button,
+[role="switch"],
+[role="radio"] {
+  touch-action: manipulation;
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    color: #213547;
-    background-color: #ffffff;
+/* Slim dark scrollbars inside the floating panels. */
+.overflow-y-auto {
+  scrollbar-width: thin;
+  scrollbar-color: #475569 transparent;
+}
+
+/* ---------- Leaflet theming ---------- */
+.leaflet-container {
+  background: #0b1220;
+  font-family: var(--font-sans);
+}
+.maritime-pin {
+  background: none;
+  border: 0;
+}
+.leaflet-marker-icon:focus-visible {
+  outline: 2px solid #22d3ee;
+  outline-offset: 2px;
+  border-radius: 9999px;
+}
+
+/* Hover tooltip + click popup share one dark card style. */
+.leaflet-tooltip.maritime-tip,
+.leaflet-popup.maritime-tip .leaflet-popup-content-wrapper {
+  background: rgb(15 23 42 / 0.96); /* slate-900 */
+  color: #e2e8f0;
+  border: 1px solid #334155; /* slate-700 */
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.5);
+  padding: 8px 10px;
+}
+.leaflet-popup.maritime-tip .leaflet-popup-content {
+  margin: 0;
+  width: auto !important;
+}
+.leaflet-popup.maritime-tip .leaflet-popup-tip {
+  background: rgb(15 23 42 / 0.96);
+  border: 1px solid #334155;
+}
+.leaflet-popup.maritime-tip a.leaflet-popup-close-button {
+  color: #94a3b8;
+  width: 28px;
+  height: 28px;
+  font-size: 20px;
+  line-height: 28px;
+}
+.leaflet-popup.maritime-tip a.leaflet-popup-close-button:hover {
+  color: #f8fafc;
+}
+.leaflet-tooltip-top.maritime-tip::before {
+  border-top-color: #334155;
+}
+
+/* Attribution stays legible but quiet, bottom-left under the control panel. */
+.leaflet-control-attribution {
+  background: rgb(2 6 23 / 0.75) !important;
+  color: #94a3b8 !important;
+  font-size: 11px;
+}
+.leaflet-control-attribution a {
+  color: #cbd5e1 !important;
+}
+
+/* Wind sampler pin: the number is the content, the ring colour only reinforces severity. */
+.wx-pin {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  border: 2px solid var(--c, #34d399);
+  background: #0f172a;
+  color: #f1f5f9;
+  font: 600 12px/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.6);
+}
+
+/* Tracked vessel marker with a soft pulse (static when the user prefers reduced motion). */
+.vessel-marker {
+  position: relative;
+  width: 28px;
+  height: 28px;
+}
+.vessel-marker svg {
+  position: relative;
+  display: block;
+}
+.vessel-pulse {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: #34d399;
+  opacity: 0.35;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .vessel-pulse {
+    animation: vessel-pulse 2s ease-out infinite;
   }
-  a:hover {
-    color: #747bff;
+}
+@keyframes vessel-pulse {
+  from {
+    transform: scale(1);
+    opacity: 0.5;
   }
-  button {
-    background-color: #f9f9f9;
+  to {
+    transform: scale(2.4);
+    opacity: 0;
   }
 }
