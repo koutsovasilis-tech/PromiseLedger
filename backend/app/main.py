@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.routers import chat, extract, monitoring, promises, recommendations, trips, vessels
+from app.routers import chat, extract, inbox, monitoring, promises, recommendations, trips, vessels
 from app.services import monitoring_service
 
 log = logging.getLogger(__name__)
@@ -37,6 +37,7 @@ app.add_middleware(
 app.include_router(vessels.router)
 app.include_router(promises.router)
 app.include_router(extract.router)
+app.include_router(inbox.router)
 app.include_router(recommendations.router)
 app.include_router(chat.router)
 app.include_router(trips.router)
