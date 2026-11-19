@@ -1,0 +1,34 @@
+{
+  "feature_columns": [
+    "ship_type",
+    "month",
+    "distance",
+    "fuel_type",
+    "weather_conditions",
+    "engine_efficiency"
+  ],
+  "categorical_columns": [
+    "ship_type",
+    "month",
+    "fuel_type",
+    "weather_conditions"
+  ],
+  "numeric_columns": [
+    "distance",
+    "engine_efficiency"
+  ],
+  "target_column": "fuel_consumption",
+  "dropped_columns": [
+    "ship_id",
+    "route_id",
+    "CO2_emissions"
+  ],
+  "training_rows": 1152,
+  "validation_rows": 288,
+  "validation_metrics": {
+    "mae": 668.1850429471334,
+    "rmse": 1157.7812546628693,
+    "r2": 0.9501882165022598
+  },
+  "source_csv": "maritime_voyages.csv"
+}

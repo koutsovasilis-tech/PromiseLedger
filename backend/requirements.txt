@@ -13,3 +13,7 @@ sqlglot
 pytest
 requests
 searoute
+pandas
+scikit-learn
+xgboost
+joblib
