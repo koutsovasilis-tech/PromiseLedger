@@ -61,6 +61,14 @@ class Settings(BaseSettings):
     pushover_expire_s: int = 3600
     pushover_timeout_s: float = 10.0
 
+    # Gmail (IMAP, μόνο ανάγνωση)
+    gmail_address: str = ""
+    gmail_app_password: str = ""
+    gmail_imap_host: str = "imap.gmail.com"
+    gmail_folder: str = "INBOX"
+    gmail_lookback_days: int = 14
+    gmail_max_messages: int = 10
+
     # Text-to-SQL
     sql_row_limit: int = 200
     sql_timeout_ms: int = 5000

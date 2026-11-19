@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.routers import (
+    inbox,
     chat,
     extract,
     monitoring,
@@ -49,6 +50,7 @@ app.include_router(routes.router)
 app.include_router(route_options.router)
 app.include_router(promises.router)
 app.include_router(extract.router)
+app.include_router(inbox.router)
 app.include_router(recommendations.router)
 app.include_router(chat.router)
 app.include_router(trips.router)
