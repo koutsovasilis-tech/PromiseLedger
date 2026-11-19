@@ -59,6 +59,15 @@ class Settings(BaseSettings):
     pushover_expire_s: int = 3600            # ... μέχρι να γίνει acknowledge ή να περάσει αυτό (max 10800)
     pushover_timeout_s: float = 10.0
 
+    # Gmail (IMAP, μόνο ανάγνωση). Κενά => το inbox sync απενεργοποιείται.
+    # Χρειάζεται 2-Step Verification και app password (ΟΧΙ ο κανονικός κωδικός).
+    gmail_address: str = ""
+    gmail_app_password: str = ""
+    gmail_imap_host: str = "imap.gmail.com"
+    gmail_folder: str = "INBOX"        # ή όνομα label του Gmail, π.χ. "Ports"
+    gmail_lookback_days: int = 14
+    gmail_max_messages: int = 10
+
     # Text-to-SQL
     sql_row_limit: int = 200
     sql_timeout_ms: int = 5000
