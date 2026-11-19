@@ -118,6 +118,28 @@ class TripPlanRequest(BaseModel):
     fuel_efficiency_rating: int | None = None
     fuel_price_usd_per_ton: float | None = Field(None, gt=0)
     time_cost_usd_per_hour: float | None = Field(None, ge=0)
+    # Only used by the ML fuel benchmark (never by ETA / cube-law fuel). Optional: when missing, the benchmark
+    # falls back to the training defaults and lists them in `defaulted_features`.
+    ship_type: str | None = Field(None, description="One of the training ship types, e.g. 'Tanker Ship'")
+    fuel_type: str | None = Field(None, description="Training fuel type: 'Diesel' or 'HFO'")
+
+
+MLBenchmarkStatus = Literal["ok", "out_of_training_range", "model_unavailable", "invalid_input",
+                            "unsupported_category", "inference_failed"]
+
+
+class MLFuelBenchmark(BaseModel):
+    """Optional `ml_fuel_benchmark` field of the trip plan. Informational: it never feeds ETA or fuel_tons.
+    `predicted_fuel` is only set when status == 'ok', in `unit` (NOT tonnes: the dataset unit is undocumented)."""
+    status: MLBenchmarkStatus
+    engine: str | None = None
+    predicted_fuel: float | None = None
+    unit: str = "dataset_fuel_units"
+    distance_nm: float | None = None
+    training_distance_range: dict[str, float] | None = None
+    inputs_used: dict[str, Any] = {}
+    defaulted_features: list[str] = []
+    message: str = ""
 
 
 # ---------- Safety monitoring ----------
@@ -134,3 +156,63 @@ class PositionReport(BaseModel):
     lon: float = Field(ge=-180, le=180)
     lat: float = Field(ge=-90, le=90)
     timestamp: datetime | None = None  # time of the AIS fix; default: now
+
+# ---------- Live telemetry ----------
+class WindSample(BaseModel):
+    lon: float = Field(ge=-180, le=180)
+    lat: float = Field(ge=-90, le=90)
+    wind_speed_kmh: float = Field(ge=0)
+
+
+class TelemetrySessionCreate(BaseModel):
+    """Start a live-telemetry session along an already planned route (the one returned by POST /trips/plan)."""
+    route_coordinates: list[list[float]] = Field(min_length=2)    # [[lon, lat], ...]
+    speed_knots: float = Field(gt=0)                              # engine speed of the chosen option
+    max_speed_knots: float = Field(20.0, gt=0)
+    fuel_efficiency_rating: int | None = Field(None, ge=0, le=100)
+    fuel_price_usd_per_ton: float | None = Field(None, gt=0)
+    time_cost_usd_per_hour: float | None = Field(None, ge=0)
+    vessel_name: str = "M/V Blue Star 1"
+    weather_samples: list[WindSample] = []                        # plan.weather.samples: wind is interpolated from them
+    time_scale: float | None = Field(None, gt=0, le=100000)       # simulated s per real s; default settings.telemetry_time_scale
+    feed_id: str | None = None                                    # e.g. MMSI; used only when TELEMETRY_FEED_URL is set
+
+
+class TelemetryControl(BaseModel):
+    """Demo controls. Every field is optional; only the ones sent are applied."""
+    time_scale: float | None = Field(None, gt=0, le=100000)
+    speed_knots: float | None = Field(None, gt=0)
+    storm: bool | None = None
+    restart: bool = False
+
+
+class TelemetryOut(BaseModel):
+    session_id: str
+    seq: int
+    source: Literal["simulation", "feed"]
+    feed_error: str | None = None
+    vessel_name: str
+    status: Literal["ON_COURSE", "WEATHER_DELAY", "ARRIVED"]
+    reported_at: datetime                 # server clock when this snapshot was produced
+    sim_time: datetime                    # simulated voyage clock (== reported_at when the source is a real feed)
+    position: list[float]                 # [lon, lat]
+    heading_deg: float                    # course over ground, 0..360 clockwise from north
+    speed_knots: float                    # speed through water (engine setting)
+    sog_knots: float                      # speed over ground (after wind losses)
+    fuel_burn_tons_per_day: float
+    fuel_used_tons: float
+    fuel_cost_used_usd: float
+    total_distance_nm: float
+    distance_covered_nm: float
+    distance_remaining_nm: float
+    progress_pct: float
+    off_route_nm: float | None = None     # feed only: cross-track distance from the planned route
+    eta_at: datetime | None = None
+    eta_hours_remaining: float | None = None
+    planned_eta_hours: float
+    delay_hours: float                    # projected arrival minus planned arrival
+    projected_total_cost_usd: float
+    wind_kmh: float
+    speed_factor: float
+    storm_active: bool
+    time_scale: float

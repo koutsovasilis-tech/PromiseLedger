@@ -8,12 +8,21 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.routers import chat, extract, inbox, monitoring, promises, recommendations, trips, vessels
 from app.services import monitoring_service
+from app.services.ml_prediction_service import get_ml_prediction_service
 
 log = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    # Load the ML fuel benchmark eagerly so startup logs say clearly whether XGBoost is active or inactive.
+    # It never raises: a missing/unreadable model only disables the benchmark, never the API.
+    ml = await asyncio.to_thread(get_ml_prediction_service)
+    if ml.active:
+        log.info("ML fuel benchmark: ACTIVE %s", ml.metadata())
+    else:
+        log.warning("ML fuel benchmark: INACTIVE (%s). Trip plans return ml_fuel_benchmark.status='model_unavailable'.",
+                    ml.fallback_reason)
     try:
         await monitoring_service.ensure_schema()  # CREATE TABLE IF NOT EXISTS: also works on an existing DB
     except Exception:
@@ -51,4 +60,4 @@ async def read_root():
 
 @app.get("/health")
 async def health():
-    return {"status": "ok"}
+    return {"status": "ok", "ml_fuel_benchmark": get_ml_prediction_service().metadata()}

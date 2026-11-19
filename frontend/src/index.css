@@ -72,7 +72,7 @@ button,
   border: 1px solid #334155; /* slate-700 */
   border-radius: 10px;
   box-shadow: 0 10px 30px rgb(0 0 0 / 0.5);
-  padding: 8px 10px;
+  padding: 12px 14px;
 }
 .leaflet-popup.maritime-tip .leaflet-popup-content {
   margin: 0;
@@ -101,6 +101,15 @@ button,
   background: rgb(2 6 23 / 0.75) !important;
   color: #94a3b8 !important;
   font-size: 11px;
+}
+/* Align the attribution with the 24px panel gutter instead of hugging the corner. */
+.leaflet-bottom.leaflet-left .leaflet-control {
+  margin-left: 1.5rem;
+  margin-bottom: 0.75rem;
+}
+.leaflet-control-attribution {
+  border-radius: 6px;
+  padding: 2px 8px;
 }
 .leaflet-control-attribution a {
   color: #cbd5e1 !important;
@@ -151,5 +160,73 @@ button,
   to {
     transform: scale(2.4);
     opacity: 0;
+  }
+}
+
+/* ---------- Login view: atmosphere + entrance (additive, no effect on the command center) ---------- */
+.login-glow {
+  background:
+    radial-gradient(ellipse 55% 45% at 24% 40%, rgb(34 211 238 / 0.1), transparent 70%),
+    radial-gradient(ellipse 40% 40% at 88% 92%, rgb(52 211 153 / 0.06), transparent 70%);
+}
+.login-graticule {
+  background-image:
+    linear-gradient(to right, rgb(51 65 85 / 0.28) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(51 65 85 / 0.28) 1px, transparent 1px);
+  background-size: 64px 64px;
+  -webkit-mask-image: radial-gradient(ellipse 80% 70% at 40% 45%, #000, transparent 100%);
+  mask-image: radial-gradient(ellipse 80% 70% at 40% 45%, #000, transparent 100%);
+}
+/* Radar sweep: the sharp leading edge is at 360deg, the wake fades behind it. */
+.login-sweep {
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    transparent 292deg,
+    rgb(34 211 238 / 0.04) 300deg,
+    rgb(34 211 238 / 0.22) 358deg,
+    rgb(34 211 238 / 0.5) 360deg
+  );
+}
+.login-blip {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@keyframes login-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes login-ping {
+  from {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  to {
+    transform: scale(4.5);
+    opacity: 0;
+  }
+}
+@keyframes login-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* Everything rests under reduced motion; nothing is left hidden. */
+@media (prefers-reduced-motion: no-preference) {
+  .login-sweep {
+    animation: login-spin 10s linear infinite;
+  }
+  .login-blip {
+    animation: login-ping 3s ease-out infinite;
+  }
+  .login-rise {
+    animation: login-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation-delay: var(--login-delay, 0ms);
   }
 }

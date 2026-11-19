@@ -12,12 +12,15 @@ import asyncio
 import logging
 import threading
 import warnings
+from datetime import datetime, timezone
 from typing import Iterable
 
 import searoute as sr
 
 from app.config import settings
+from app.schemas import MLFuelBenchmark
 from app.services.fuel_model import vessel_k
+from app.services.ml_prediction_service import get_ml_prediction_service
 from app.services.weather_service import fetch_route_weather
 from optimizer import CostParams, Voyage, optimize, tons_per_day
 
@@ -141,13 +144,30 @@ def _option(name: str, speed_knots: float, k: float, distance_nm: float, speed_f
     }
 
 
+def _ml_fuel_benchmark(distance_nm: float, weather: dict, ship_type: str | None, fuel_type: str | None) -> dict:
+    """One benchmark per route (the model has no speed input). Never raises: any problem becomes a status."""
+    try:
+        leg = {"distance_nm": distance_nm, "ship_type": ship_type, "fuel_type": fuel_type,
+               "date": datetime.now(timezone.utc)}  # month of the voyage; the planner has no departure date yet
+        return MLFuelBenchmark(**get_ml_prediction_service().predict_leg(leg, weather)).model_dump()
+    except Exception as e:  # noqa: BLE001 - the benchmark must never break trip planning
+        log.exception("ML fuel benchmark failed")
+        return MLFuelBenchmark(status="inference_failed", message=f"Benchmark unavailable: {e}").model_dump()
+
+
 def plan_trip(origin: list[float], destination: list[float],
               active_blockages: Iterable[str] | None = None,
               max_speed_knots: float = 20.0,
               fuel_efficiency_rating: int | None = None,
               fuel_price_usd_per_ton: float | None = None,
-              time_cost_usd_per_hour: float | None = None) -> dict:
-    """Route + weather-adjusted STANDARD / ECO / BUDGET options (blocking: does network I/O)."""
+              time_cost_usd_per_hour: float | None = None,
+              ship_type: str | None = None,
+              fuel_type: str | None = None) -> dict:
+    """Route + weather-adjusted STANDARD / ECO / BUDGET options (blocking: does network I/O).
+
+    ETA and fuel of every option come from the cube-law model only. `ml_fuel_benchmark` is an extra,
+    informational field (XGBoost, no speed input): it is computed once per route and never changes the options.
+    """
     route = calculate_route(origin, destination, active_blockages)
     distance_nm = route["distance_nm"]
     coords = route["route_coordinates"]
@@ -175,6 +195,7 @@ def plan_trip(origin: list[float], destination: list[float],
     ]
     return {
         "distance_nm": distance_nm,
+        "ml_fuel_benchmark": _ml_fuel_benchmark(distance_nm, weather, ship_type, fuel_type),
         "detour_active": route["detour_active"],
         "baseline_distance_nm": route["baseline_distance_nm"],
         "extra_distance_nm": route["extra_distance_nm"],

@@ -1,10 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_session
-from app.schemas import PositionReport, VoyageCreate
+from app.schemas import PositionReport, TelemetryControl, TelemetryOut, TelemetrySessionCreate, VoyageCreate
 from app.services import monitoring_service as svc
 from app.services import pushover_service as pushover
+from app.services import telemetry_service as telemetry
 from app.services.trip_service import NoRouteError, RoutingError
 
 router = APIRouter(prefix="/monitoring", tags=["monitoring"])
@@ -58,3 +59,39 @@ async def test_notification(emergency: bool = False):
         return await pushover.send_alert("TEST: notification", "Pushover is configured correctly.")
     except pushover.NotificationError as e:
         raise HTTPException(503, f"Pushover unavailable: {e}")
+
+
+# ---------- Live telemetry (demo simulation along the planned route, or a real feed if TELEMETRY_FEED_URL is set) ----------
+@router.post("/telemetry/sessions", status_code=201, response_model=TelemetryOut)
+async def start_telemetry(req: TelemetrySessionCreate):
+    """Start a live-telemetry session on a planned route. The first snapshot is the ship at the origin."""
+    try:
+        return telemetry.create_session(req)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+@router.get("/telemetry/sessions/{session_id}", response_model=TelemetryOut)
+async def read_telemetry(session_id: str):
+    """Poll: advances the simulation to now (or asks the real feed) and returns position, speed, heading, fuel, ETA, cost, wind."""
+    try:
+        return await telemetry.read_session(session_id)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+
+
+@router.post("/telemetry/sessions/{session_id}/control", response_model=TelemetryOut)
+async def control_telemetry(session_id: str, body: TelemetryControl):
+    """Demo controls: time_scale, speed_knots, storm on/off, restart."""
+    try:
+        return telemetry.control_session(session_id, body)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+@router.delete("/telemetry/sessions/{session_id}", status_code=204)
+async def stop_telemetry(session_id: str):
+    telemetry.delete_session(session_id)  # idempotent
+    return Response(status_code=204)

@@ -1,9 +1,9 @@
 /* eslint-disable react/prop-types */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AttributionControl, MapContainer, Marker, Pane, Polyline, Popup, TileLayer, Tooltip, useMap } from 'react-leaflet';
+import { AttributionControl, MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Layers, Loader2, Maximize, Minus, Plus } from 'lucide-react';
+import { Maximize, Minus, Plus } from 'lucide-react';
 import { CHOKEPOINTS } from '../lib/maritime';
 import { fmt, fmtLat, fmtLon, kmhToKn, windSeverity } from '../lib/format';
 import { splitRouteByDivergence, toLatLng } from '../lib/geo';
@@ -12,41 +12,12 @@ import { IconButton } from './ui';
 const ROUTE_COLOR = '#22d3ee'; // cyan-400
 const DETOUR_COLOR = '#fbbf24'; // amber-400
 
-/* ---------- Base map (OpenStreetMap) + OpenSeaMap seamark overlay ---------- */
+/* ---------- Base map (OpenStreetMap) ---------- */
 const OSM = {
   url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   maxZoom: 19,
 };
-const SEAMARKS = {
-  url: 'https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png',
-  attribution: '&copy; <a href="https://www.openseamap.org">OpenSeaMap</a> contributors',
-  maxNativeZoom: 18, // OpenSeaMap has no tiles beyond z18; Leaflet upscales instead of requesting 404s
-};
-const SEAMARKS_PANE = 'seamarks';
-const SEAMARKS_STORAGE_KEY = 'maritime.seamarks';
-// 1x1 transparent GIF: a failed/slow seamark tile renders as nothing instead of a broken-image icon.
-const BLANK_TILE = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-
-/** Seamarks are on by default; switching them off is remembered per browser. The OSM base map never depends on them. */
-function useSeamarksPreference() {
-  const [enabled, setEnabled] = useState(() => {
-    try {
-      return localStorage.getItem(SEAMARKS_STORAGE_KEY) !== '0';
-    } catch {
-      return true; // storage blocked or unavailable
-    }
-  });
-  const set = useCallback((value) => {
-    setEnabled(value);
-    try {
-      localStorage.setItem(SEAMARKS_STORAGE_KEY, value ? '1' : '0');
-    } catch {
-      /* ignore: preference just won't persist */
-    }
-  }, []);
-  return [enabled, set];
-}
 
 /* ---------- Custom SVG pins (no emoji, no raster marker images) ---------- */
 const teardrop = (fill, inner) => `
@@ -120,13 +91,13 @@ function SampleDetails({ sample, index, total }) {
   const wave = sample.wave_height_m;
   return (
     <div className="min-w-48 text-xs tabular-nums">
-      <p className="mb-1.5 flex items-center justify-between gap-3 font-semibold text-slate-50">
+      <p className="mb-2 flex items-center justify-between gap-4 font-semibold text-slate-50">
         <span>Weather sample {index + 1}/{total}</span>
         <span className="rounded px-1.5 py-0.5 font-semibold" style={{ color: sev.color, border: `1px solid ${sev.color}` }}>
           {sev.label}
         </span>
       </p>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-1.5">
         <dt className="text-slate-400">Wind</dt>
         <dd className="text-right font-mono text-slate-100">
           {fmt(sample.wind_speed_kmh, 1)} km/h · {fmt(kmhToKn(sample.wind_speed_kmh), 1)} kn
@@ -162,8 +133,8 @@ function fitRoute(map, positions, pad) {
   if (positions.length < 2) return;
   const wide = window.innerWidth >= 1024; // floating panels only cover the map on desktop
   map.fitBounds(positions, {
-    paddingTopLeft: [wide && pad.left ? 440 : 48, 88],
-    paddingBottomRight: [wide && pad.right ? 480 : 48, 120],
+    paddingTopLeft: [wide && pad.left ? 464 : 64, 112],
+    paddingBottomRight: [wide && pad.right ? 500 : 64, 208],
     maxZoom: 7,
   });
 }
@@ -178,49 +149,10 @@ function FitOnPlan({ positions, planId, pad }) {
   return null;
 }
 
-/* ---------- Seamarks toggle ---------- */
-function SeamarksToggle({ checked, loading, onChange }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      onClick={() => onChange(!checked)}
-      className={`flex min-h-11 items-center gap-2.5 rounded-lg border px-3 text-left text-sm transition-colors ${
-        checked
-          ? 'border-cyan-400/70 bg-slate-900/90 text-cyan-100'
-          : 'border-slate-700 bg-slate-900/90 text-slate-200 hover:border-slate-500'
-      }`}
-    >
-      {loading ? (
-        <Loader2 className="size-4 shrink-0 text-cyan-300 motion-safe:animate-spin" aria-hidden="true" />
-      ) : (
-        <Layers className="size-4 shrink-0 text-slate-300" aria-hidden="true" />
-      )}
-      <span className="leading-tight">
-        <span className="block font-medium">Seamarks</span>
-        <span className="block text-xs text-slate-400">{loading ? 'Loading tiles…' : 'OpenSeaMap'}</span>
-      </span>
-      <span
-        aria-hidden="true"
-        className={`relative ml-1 h-6 w-10 shrink-0 rounded-full border transition-colors ${
-          checked ? 'border-cyan-300 bg-cyan-400' : 'border-slate-500 bg-slate-700'
-        }`}
-      >
-        <span
-          className={`absolute left-0.5 top-0.5 size-4.5 rounded-full transition-transform ${
-            checked ? 'translate-x-4 bg-slate-950' : 'bg-slate-200'
-          }`}
-        />
-      </span>
-    </button>
-  );
-}
-
 /* ---------- Legend ---------- */
 function Legend({ showDetour }) {
   const Row = ({ swatch, children }) => (
-    <li className="flex items-center gap-2">
+    <li className="flex items-center gap-3">
       <span className="flex w-8 justify-center">{swatch}</span>
       {children}
     </li>
@@ -228,9 +160,9 @@ function Legend({ showDetour }) {
   return (
     <section
       aria-label="Map legend"
-      className="hidden rounded-lg border border-slate-800 bg-slate-900/90 p-3 text-xs text-slate-300 backdrop-blur-md lg:block"
+      className="hidden rounded-lg border border-slate-800 bg-slate-900/90 p-4 text-xs text-slate-300 backdrop-blur-md lg:block"
     >
-      <ul className="space-y-1.5">
+      <ul className="space-y-2.5">
         <Row swatch={<span className="h-0.5 w-8 rounded" style={{ background: ROUTE_COLOR }} />}>Route</Row>
         {showDetour && (
           <Row swatch={<span className="w-8 border-t-2 border-dashed" style={{ borderColor: DETOUR_COLOR }} />}>Detour segment</Row>
@@ -249,22 +181,7 @@ function Legend({ showDetour }) {
 /* ---------- Map ---------- */
 export default function MaritimeMap({ plan, baseline, planner, vessel, panelsOpen }) {
   const [map, setMap] = useState(null);
-  const [seamarks, setSeamarks] = useSeamarksPreference();
-  const [seamarksLoading, setSeamarksLoading] = useState(seamarks);
   const { form, validation } = planner;
-
-  // Stable handler object so react-leaflet does not re-bind listeners on every render.
-  const seamarkEvents = useMemo(
-    () => ({ loading: () => setSeamarksLoading(true), load: () => setSeamarksLoading(false) }),
-    [],
-  );
-  const onSeamarksChange = useCallback(
-    (value) => {
-      setSeamarksLoading(value); // optimistic: a freshly added layer starts loading immediately
-      setSeamarks(value);
-    },
-    [setSeamarks],
-  );
 
   const routeLatLng = useMemo(() => (plan ? toLatLng(plan.route_coordinates) : []), [plan]);
   const baselineLatLng = useMemo(() => (baseline.coords ? toLatLng(baseline.coords) : null), [baseline.coords]);
@@ -284,7 +201,7 @@ export default function MaritimeMap({ plan, baseline, planner, vessel, panelsOpe
   const onFit = useCallback(() => map && fitRoute(map, routeLatLng, panelsOpen), [map, routeLatLng, panelsOpen]);
 
   // Beside the left panel on desktop; on narrow screens they would sit on top of it, so they hide until it is collapsed.
-  const controlsPos = panelsOpen.left ? 'hidden top-4 lg:left-[25.75rem] lg:flex' : 'left-4 top-20 flex';
+  const controlsPos = panelsOpen.left ? 'hidden top-24 lg:left-[27rem] lg:flex' : 'left-6 top-24 flex';
 
   return (
     <div className="absolute inset-0" role="region" aria-label="Interactive nautical map">
@@ -298,28 +215,8 @@ export default function MaritimeMap({ plan, baseline, planner, vessel, panelsOpe
         worldCopyJump
         className="z-0 h-full w-full"
       >
-        {/* Standard OpenStreetMap base layer: land and coastlines the transparent seamark tiles draw on top of */}
+        {/* Standard OpenStreetMap base layer */}
         <TileLayer url={OSM.url} attribution={OSM.attribution} maxZoom={OSM.maxZoom} />
-
-        {/* OpenSeaMap overlay (transparent seamark tiles). It lives in its own pane (above the OSM tiles, below routes and
-            markers) so stacking never depends on load order. The pane stays mounted; only the TileLayer is
-            conditional, so toggling adds/removes exactly one layer and Leaflet drops its attribution with it. */}
-        <Pane name={SEAMARKS_PANE} style={{ zIndex: 250 }}>
-          {seamarks && (
-            <TileLayer
-              key="openseamap-seamarks"
-              url={SEAMARKS.url}
-              attribution={SEAMARKS.attribution}
-              maxNativeZoom={SEAMARKS.maxNativeZoom}
-              maxZoom={19}
-              opacity={0.9}
-              errorTileUrl={BLANK_TILE}
-              keepBuffer={2}
-              updateWhenIdle
-              eventHandlers={seamarkEvents}
-            />
-          )}
-        </Pane>
         <AttributionControl position="bottomleft" prefix={false} />
 
         {plan && <FitOnPlan positions={routeLatLng} planId={plan.planId} pad={panelsOpen} />}
@@ -333,7 +230,7 @@ export default function MaritimeMap({ plan, baseline, planner, vessel, panelsOpe
           />
         )}
 
-        {/* Casing keeps the line legible over coastlines and seamarks */}
+        {/* Casing keeps the line legible over coastlines */}
         {segments.map((s, i) => (
           <Polyline
             key={`case-${plan.planId}-${i}`}
@@ -415,8 +312,8 @@ export default function MaritimeMap({ plan, baseline, planner, vessel, panelsOpe
       </MapContainer>
 
       {/* Zoom + fit controls and legend, offset so they clear the floating panels */}
-      <div className={`absolute z-10 flex-col gap-2 ${controlsPos}`}>
-        <div className="flex flex-col gap-1.5">
+      <div className={`absolute z-10 flex-col gap-3 ${controlsPos}`}>
+        <div className="flex flex-col gap-2">
           <IconButton label="Zoom in" onClick={() => map?.zoomIn()}>
             <Plus className="size-5" aria-hidden="true" />
           </IconButton>
@@ -427,7 +324,6 @@ export default function MaritimeMap({ plan, baseline, planner, vessel, panelsOpe
             <Maximize className="size-5" aria-hidden="true" />
           </IconButton>
         </div>
-        <SeamarksToggle checked={seamarks} loading={seamarks && seamarksLoading} onChange={onSeamarksChange} />
         <Legend showDetour={Boolean(plan?.detour_active)} />
       </div>
 

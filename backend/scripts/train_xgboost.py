@@ -30,6 +30,9 @@ TARGET_ALIASES = ("fuel_consumption", "fuel_consumption_tons", "fuel_consumed",
 # are derived from fuel burn and would leak the target.
 DROP_TOKENS = {"id", "uuid", "name", "date", "timestamp", "co2", "emission", "emissions"}
 DROP_SUBSTRINGS = ("voyage_number",)
+# Unit of the target column in the CSV is unknown (source/licence not documented). Until it is confirmed,
+# predictions are reported in these opaque "dataset fuel units" and are never converted to tonnes.
+TARGET_UNIT = "dataset_fuel_units"
 
 
 def _normalize(name) -> str:
@@ -94,8 +97,19 @@ def main():
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
     joblib.dump(pipeline, MODEL_DIR / "voyage_pipeline.joblib")
     pipeline.named_steps["model"].save_model(MODEL_DIR / "voyage_xgb.json")
+    distance_col = next((c for c in numeric if _normalize(c) == "distance"), None)
+    if distance_col is None:
+        raise SystemExit("No numeric 'distance' feature found: the runtime domain guard needs its training range.")
     schema = {"feature_columns": list(X.columns), "categorical_columns": categorical,
               "numeric_columns": numeric, "target_column": str(target),
+              # Training-domain of the distance feature (training split only). Tree models extrapolate flat,
+              # so the runtime refuses to predict outside [distance_min, distance_max].
+              "distance_column": str(distance_col),
+              "distance_min": float(X_train[distance_col].min()),
+              "distance_max": float(X_train[distance_col].max()),
+              # The CSV does not document the unit of the target (it is NOT tonnes: mean ~4,800 for ~150
+              # distance units). Kept explicit so nobody mixes it with the cube-law tonnes.
+              "target_unit": TARGET_UNIT,
               "dropped_columns": [str(c) for c in drop],
               "training_rows": int(len(X_train)), "validation_rows": int(len(X_test)),
               "validation_metrics": metrics, "source_csv": str(args.csv.name)}

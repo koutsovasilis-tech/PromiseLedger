@@ -3,7 +3,7 @@ import { useId } from 'react';
 import { Activity, CircleAlert, Clock, Factory, PanelRightClose, Route, TriangleAlert, Wind } from 'lucide-react';
 import { PROFILES } from '../lib/maritime';
 import { fmt, fmtSigned, fmtUsd, kmhToKn, windSeverity } from '../lib/format';
-import { IconButton, Metric, PANEL, PanelHeader, SectionTitle } from './ui';
+import { IconButton, Metric, PANEL, PANEL_INSET, PANEL_INSET_CHAT_OPEN, PanelHeader, SectionTitle } from './ui';
 
 /** Horizontal share bar. The numbers beside it carry the meaning; colour only reinforces it. */
 function Bar({ parts, label }) {
@@ -32,12 +32,12 @@ function DistanceTime({ plan, option }) {
   return (
     <section aria-label="Distance and time">
       <SectionTitle icon={Clock}>Distance &amp; time</SectionTitle>
-      <dl className="grid grid-cols-3 gap-3">
+      <dl className="grid grid-cols-3 gap-4">
         <Metric label="Distance" value={fmt(plan.distance_nm, 1)} unit="NM" />
         <Metric label="ETA" value={fmt(option.eta_hours, 1)} unit="h" />
         <Metric label="ETA" value={fmt(days, 1)} unit="days" />
       </dl>
-      <p className="mt-2 text-xs text-slate-400">
+      <p className="mt-3 text-xs text-slate-400">
         Engine <span className="font-mono text-slate-200 tabular-nums">{fmt(option.speed_knots, 1)} kn</span> → made good{' '}
         <span className="font-mono text-slate-200 tabular-nums">{fmt(option.effective_speed_knots, 1)} kn</span>
       </p>
@@ -51,7 +51,7 @@ function Footprint({ option, standard }) {
   return (
     <section aria-label="Ecological footprint">
       <SectionTitle icon={Factory}>Ecological footprint</SectionTitle>
-      <dl className="grid grid-cols-2 gap-3">
+      <dl className="grid grid-cols-2 gap-4">
         <Metric
           label="Fuel"
           value={fmt(option.fuel_tons, 1)}
@@ -88,7 +88,7 @@ function CostBreakdown({ option, request }) {
           { key: 'time', pct: timePct, color: '#a78bfa' },
         ]}
       />
-      <ul className="mt-3 space-y-3 text-sm">
+      <ul className="mt-4 space-y-4 text-sm">
         <li>
           <div className="flex items-baseline justify-between gap-3">
             <span className="flex items-center gap-2 text-slate-300">
@@ -125,7 +125,7 @@ function WeatherImpact({ weather }) {
     return (
       <section aria-label="Weather impact">
         <SectionTitle icon={Wind}>Weather impact</SectionTitle>
-        <p className="flex items-start gap-2 rounded-lg border border-slate-700 bg-slate-800/40 p-3 text-xs text-slate-300">
+        <p className="flex items-start gap-2 rounded-lg border border-slate-700 bg-slate-800/40 p-4 text-xs text-slate-300">
           <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-400" aria-hidden="true" />
           Weather feed unavailable — no speed penalty applied to this plan.
         </p>
@@ -139,7 +139,7 @@ function WeatherImpact({ weather }) {
   return (
     <section aria-label="Weather impact">
       <SectionTitle icon={Wind}>Weather impact</SectionTitle>
-      <dl className="grid grid-cols-2 gap-3">
+      <dl className="grid grid-cols-2 gap-4">
         <Metric label="Average wind" value={fmt(weather.wind_speed_kmh, 1)} unit="km/h" hint={`${fmt(kmhToKn(weather.wind_speed_kmh), 1)} kn`} />
         <Metric
           label="Max wind"
@@ -150,7 +150,7 @@ function WeatherImpact({ weather }) {
         <Metric label="Speed penalty" value={`−${fmt(weather.speed_penalty_pct, 1)}`} unit="%" tone={weather.speed_penalty_pct > 0 ? 'amber' : 'default'} />
         <Metric label="Speed factor" value={fmt(weather.speed_factor, 3)} unit="×" />
       </dl>
-      <div className="mt-3">
+      <div className="mt-4">
         <div
           role="meter"
           aria-label="Speed factor"
@@ -162,7 +162,7 @@ function WeatherImpact({ weather }) {
         >
           <span className="absolute inset-y-0 left-0 rounded-full bg-amber-400" style={{ width: `${meterPct}%` }} />
         </div>
-        <div className="mt-1 flex justify-between font-mono text-xs text-slate-400 tabular-nums">
+        <div className="mt-1.5 flex justify-between font-mono text-xs text-slate-400 tabular-nums">
           <span>0.75×</span>
           <span>1.00×</span>
         </div>
@@ -188,7 +188,7 @@ function ProfileCard({ profile, option, active, onSelect, plan, standard, cheape
         aria-pressed={active}
         aria-controls={active ? detailsId : undefined}
         onClick={() => onSelect(profile.key)}
-        className="block w-full rounded-xl p-4 text-left"
+        className="block w-full rounded-xl p-5 text-left"
       >
         <span className="flex items-center gap-2 text-sm font-semibold text-slate-100">
           <Icon className={`size-4 ${active ? 'text-cyan-300' : 'text-slate-400'}`} aria-hidden="true" />
@@ -198,7 +198,7 @@ function ProfileCard({ profile, option, active, onSelect, plan, standard, cheape
             {option.name === greenest.name && <Badge tone="emerald">Lowest CO₂</Badge>}
           </span>
         </span>
-        <span className="mt-2 flex items-end justify-between gap-3">
+        <span className="mt-3 flex items-end justify-between gap-4">
           <span>
             <span className="block text-xs text-slate-400">Total cost (USD)</span>
             <span
@@ -217,7 +217,7 @@ function ProfileCard({ profile, option, active, onSelect, plan, standard, cheape
       </button>
 
       {active && (
-        <div id={detailsId} className="space-y-5 border-t border-slate-700 px-4 pb-4 pt-4">
+        <div id={detailsId} className="space-y-6 border-t border-slate-700 p-5">
           <DistanceTime plan={plan} option={option} />
           <Footprint option={option} standard={standard} />
           <CostBreakdown option={option} request={plan.request} />
@@ -230,7 +230,7 @@ function ProfileCard({ profile, option, active, onSelect, plan, standard, cheape
 
 function Skeleton() {
   return (
-    <div aria-hidden="true" className="space-y-3">
+    <div aria-hidden="true" className="space-y-4">
       {[0, 1, 2].map((i) => (
         <div key={i} className="h-28 rounded-xl border border-slate-700 bg-slate-800/50 motion-safe:animate-pulse" />
       ))}
@@ -239,7 +239,7 @@ function Skeleton() {
 }
 
 /* ---------- Panel ---------- */
-export default function VoyageResultsPanel({ planner, onCollapse }) {
+export default function VoyageResultsPanel({ planner, onCollapse, chatOpen = false }) {
   const { plan, loading, error, isStale, profile, setProfile } = planner;
 
   const options = plan ? PROFILES.map((p) => [p, plan.options.find((o) => o.name === p.key)]).filter(([, o]) => o) : [];
@@ -250,7 +250,7 @@ export default function VoyageResultsPanel({ planner, onCollapse }) {
   return (
     <aside
       aria-label="Voyage metrics"
-      className={`${PANEL} absolute bottom-24 right-4 top-4 z-10 flex w-[420px] max-w-[calc(100vw-2rem)] flex-col`}
+      className={`${PANEL} ${chatOpen ? PANEL_INSET_CHAT_OPEN : PANEL_INSET} absolute right-6 z-10 flex w-[420px] max-w-[calc(100vw-3rem)] flex-col`}
     >
       <PanelHeader
         icon={Route}
@@ -262,7 +262,7 @@ export default function VoyageResultsPanel({ planner, onCollapse }) {
         </IconButton>
       </PanelHeader>
 
-      <div className="flex-1 space-y-3 overflow-y-auto overscroll-contain p-4" aria-busy={loading}>
+      <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-5" aria-busy={loading}>
         <p role="status" className="sr-only">
           {loading
             ? 'Planning route'
@@ -271,7 +271,7 @@ export default function VoyageResultsPanel({ planner, onCollapse }) {
               : ''}
         </p>
         {isStale && !loading && (
-          <p role="status" className="flex items-center gap-2 rounded-lg border border-amber-400/60 bg-amber-400/10 p-2.5 text-xs text-amber-100">
+          <p role="status" className="flex items-center gap-3 rounded-lg border border-amber-400/60 bg-amber-400/10 p-3.5 text-xs text-amber-100">
             <TriangleAlert className="size-4 shrink-0 text-amber-400" aria-hidden="true" />
             Inputs changed — results are from the previous plan. Press Plan Route to refresh.
           </p>
@@ -280,7 +280,7 @@ export default function VoyageResultsPanel({ planner, onCollapse }) {
         {loading && !plan && <Skeleton />}
 
         {!loading && !plan && (
-          <div className="grid place-items-center gap-2 rounded-xl border border-dashed border-slate-700 px-6 py-12 text-center">
+          <div className="grid place-items-center gap-3 rounded-xl border border-dashed border-slate-700 px-8 py-14 text-center">
             {error ? (
               <CircleAlert className="size-8 text-rose-300" aria-hidden="true" />
             ) : (
@@ -295,7 +295,7 @@ export default function VoyageResultsPanel({ planner, onCollapse }) {
 
         {plan && (
           <>
-            <dl className="grid grid-cols-2 gap-3 rounded-lg border border-slate-800 bg-slate-950/50 p-3">
+            <dl className="grid grid-cols-2 gap-4 rounded-lg border border-slate-800 bg-slate-950/50 p-4">
               <Metric label="Route distance" value={fmt(plan.distance_nm, 1)} unit="NM" />
               {plan.detour_active ? (
                 <Metric label="Detour" value={`+${fmt(plan.extra_distance_nm, 1)}`} unit="NM" tone="amber" />
@@ -303,7 +303,7 @@ export default function VoyageResultsPanel({ planner, onCollapse }) {
                 <Metric label="Detour" value="None" mono={false} />
               )}
             </dl>
-            <ul className="space-y-3">
+            <ul className="space-y-4">
               {options.map(([p, o]) => (
                 <ProfileCard
                   key={p.key}
@@ -319,7 +319,7 @@ export default function VoyageResultsPanel({ planner, onCollapse }) {
                 />
               ))}
             </ul>
-            <p className="text-xs text-slate-400">
+            <p className="px-1 pt-1 text-xs leading-relaxed text-slate-400">
               Wind is a current-conditions snapshot sampled along the route, not a forecast for each arrival time.
             </p>
           </>

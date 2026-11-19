@@ -59,14 +59,17 @@ class Settings(BaseSettings):
     pushover_expire_s: int = 3600            # ... μέχρι να γίνει acknowledge ή να περάσει αυτό (max 10800)
     pushover_timeout_s: float = 10.0
 
-    # Gmail (IMAP, μόνο ανάγνωση). Κενά => το inbox sync απενεργοποιείται.
-    # Χρειάζεται 2-Step Verification και app password (ΟΧΙ ο κανονικός κωδικός).
-    gmail_address: str = ""
-    gmail_app_password: str = ""
-    gmail_imap_host: str = "imap.gmail.com"
-    gmail_folder: str = "INBOX"        # ή όνομα label του Gmail, π.χ. "Ports"
-    gmail_lookback_days: int = 14
-    gmail_max_messages: int = 10
+    # Live telemetry (demo simulation + optional real feed)
+    telemetry_time_scale: float = 3600.0      # simulated seconds per real second (3600 => 1 real s = 1 voyage hour)
+    telemetry_max_tick_s: float = 5.0         # cap on the real time one poll can advance (a paused UI must not teleport the ship)
+    telemetry_session_ttl_s: float = 7200.0   # idle sessions are dropped after this long
+    telemetry_max_sessions: int = 50
+    telemetry_storm_wind_kmh: float = 70.0    # wind the "storm" demo switch ramps up to
+    # Real feed (optional). Empty URL => simulation only. `{id}` in the URL is replaced with the session's feed_id (e.g. MMSI).
+    # The response must be JSON with lat/lon (+ optional speed/course/timestamp); see telemetry_service.normalize_feed_fix.
+    telemetry_feed_url: str = ""
+    telemetry_feed_api_key: str = ""          # sent as "Authorization: Bearer <key>" when set
+    telemetry_feed_timeout_s: float = 3.0
 
     # Text-to-SQL
     sql_row_limit: int = 200

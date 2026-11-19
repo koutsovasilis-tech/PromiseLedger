@@ -2,8 +2,8 @@ fastapi
 uvicorn[standard]
 sqlalchemy[asyncio]
 asyncpg
-psycopg2-binary   
-python-dotenv    
+psycopg2-binary
+python-dotenv
 pydantic
 pydantic-settings
 httpx
@@ -13,7 +13,10 @@ sqlglot
 pytest
 requests
 searoute
-pandas
-scikit-learn
-xgboost
-joblib
+# ML fuel benchmark: models/voyage_pipeline.joblib is a pickle, so these must match the environment
+# that ran scripts/train_xgboost.py (artifacts: scikit-learn 1.9.1, xgboost 3.4.1; pandas/joblib are the
+# versions of the environment used for the audit, the artifacts do not record them). Retrain after bumping.
+pandas==3.0.5
+scikit-learn==1.9.1
+xgboost==3.4.1
+joblib==1.6.0

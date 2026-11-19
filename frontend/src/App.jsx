@@ -6,9 +6,10 @@ import RouteControlPanel from './components/RouteControlPanel';
 import MaritimeMap from './components/MaritimeMap';
 import VoyageResultsPanel from './components/VoyageResultsPanel';
 import FleetTelemetryDock from './components/FleetTelemetryDock';
+import ChatComponent from './components/ChatComponent';
 import { IconButton } from './components/ui';
 import { useRoutePlanner } from './hooks/useRoutePlanner';
-import { DEMO_VESSEL } from './lib/maritime';
+import { useLiveTelemetry } from './hooks/useLiveTelemetry';
 
 const dummyLogins = [
   { email: 'bluestar@maritime.gr', pass: '1234', company: 'Blue Star Ferries', plan: 'Free Plan' },
@@ -18,8 +19,21 @@ const dummyLogins = [
 
 function CommandCenter({ user, onLogout }) {
   const planner = useRoutePlanner();
+  const live = useLiveTelemetry(planner.plan, planner.profile);
   const [leftOpen, setLeftOpen] = useState(true);
-  const [rightOpen, setRightOpen] = useState(true);
+  // Below lg the two panels cannot sit side by side, so start with only the control panel and let each open the other shut.
+  const isWide = () => typeof window === 'undefined' || window.innerWidth >= 1024;
+  const [rightOpen, setRightOpen] = useState(isWide);
+  // AI chat lives in the bottom-right corner; the dock and the voyage panel make room while it is open.
+  const [chatOpen, setChatOpen] = useState(false);
+  const showLeft = () => {
+    setLeftOpen(true);
+    if (!isWide()) setRightOpen(false);
+  };
+  const showRight = () => {
+    setRightOpen(true);
+    if (!isWide()) setLeftOpen(false);
+  };
 
   return (
     <div className="relative h-dvh w-screen overflow-hidden bg-slate-950 font-sans text-slate-100 tabular-nums">
@@ -27,7 +41,8 @@ function CommandCenter({ user, onLogout }) {
         plan={planner.plan}
         baseline={planner.baseline}
         planner={planner}
-        vessel={DEMO_VESSEL}
+        vessel={live.vessel}
+        live={live}
         panelsOpen={{ left: leftOpen, right: rightOpen }}
       />
 
@@ -36,23 +51,23 @@ function CommandCenter({ user, onLogout }) {
         <RouteControlPanel planner={planner} onCollapse={() => setLeftOpen(false)} />
       </div>
       {!leftOpen && (
-        <IconButton label="Show control panel" onClick={() => setLeftOpen(true)} className="absolute left-4 top-4 z-10">
+        <IconButton label="Show control panel" onClick={showLeft} className="absolute left-6 top-6 z-10">
           <PanelLeftOpen className="size-5" aria-hidden="true" />
         </IconButton>
       )}
 
       {/* Right: results */}
       <div className={rightOpen ? 'contents' : 'hidden'}>
-        <VoyageResultsPanel planner={planner} onCollapse={() => setRightOpen(false)} />
+        <VoyageResultsPanel planner={planner} onCollapse={() => setRightOpen(false)} chatOpen={chatOpen} />
       </div>
       {!rightOpen && (
-        <IconButton label="Show voyage metrics" onClick={() => setRightOpen(true)} className="absolute right-4 top-4 z-10">
+        <IconButton label="Show voyage metrics" onClick={showRight} className="absolute right-6 top-6 z-10">
           <PanelRightOpen className="size-5" aria-hidden="true" />
         </IconButton>
       )}
 
       {/* Top-centre identity chip */}
-      <header className="absolute left-1/2 top-4 z-10 hidden -translate-x-1/2 items-center gap-3 rounded-xl border border-slate-800 bg-slate-900/90 py-1.5 pl-4 pr-1.5 shadow-2xl shadow-black/50 backdrop-blur-md md:flex">
+      <header className="absolute left-1/2 top-6 z-10 hidden -translate-x-1/2 items-center gap-4 rounded-xl border border-slate-800 bg-slate-900/90 py-2 pl-5 pr-2 shadow-2xl shadow-black/50 backdrop-blur-md md:flex">
         <Anchor className="size-4 text-cyan-300" aria-hidden="true" />
         <div className="leading-tight">
           <h1 className="text-sm font-semibold text-slate-50">Smart Maritime Operations</h1>
@@ -68,7 +83,17 @@ function CommandCenter({ user, onLogout }) {
         </button>
       </header>
 
-      <FleetTelemetryDock vessel={DEMO_VESSEL} />
+      {/* Bottom-right: AI chat (launcher, then a window growing upward from the corner) */}
+      <ChatComponent id="chat-window" open={chatOpen} onOpen={() => setChatOpen(true)} onClose={() => setChatOpen(false)} />
+
+      {/* Telemetry dock, centred between the side gutters (clear of the chat launcher, and of the open chat from lg up) */}
+      <div
+        className={`pointer-events-none absolute bottom-6 left-[5.5rem] right-[5.5rem] z-10 flex justify-center ${
+          chatOpen ? 'lg:left-6 lg:right-[27rem]' : ''
+        }`}
+      >
+        <FleetTelemetryDock vessel={live.vessel} live={live} />
+      </div>
     </div>
   );
 }

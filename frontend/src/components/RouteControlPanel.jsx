@@ -13,7 +13,8 @@ import {
 } from 'lucide-react';
 import { CHOKEPOINTS, PORTS, PRESET_CHIPS, PROFILES } from '../lib/maritime';
 import { fmt } from '../lib/format';
-import { IconButton, PANEL, PanelHeader, SectionTitle } from './ui';
+import InboxPanel from '../InboxPanel';
+import { IconButton, PANEL, PANEL_INSET, PanelHeader, SectionTitle } from './ui';
 
 const INPUT =
   'h-11 w-full rounded-lg border bg-slate-950/80 px-3 text-sm text-slate-100 placeholder:text-slate-400 transition-colors hover:border-slate-500';
@@ -27,7 +28,7 @@ function LocationField({ label, name, value, onChange, error, resolved, listId }
 
   return (
     <div>
-      <label htmlFor={id} className="mb-1 block text-xs font-medium text-slate-300">
+      <label htmlFor={id} className="mb-1.5 block text-xs font-medium text-slate-300">
         {label}
       </label>
       <input
@@ -45,18 +46,18 @@ function LocationField({ label, name, value, onChange, error, resolved, listId }
         className={`${INPUT} ${inputBorder(error)}`}
       />
       {error ? (
-        <p id={errId} className="mt-1 flex items-center gap-1 text-xs text-rose-300">
+        <p id={errId} className="mt-1.5 flex items-center gap-1.5 text-xs text-rose-300">
           <CircleAlert className="size-3.5 shrink-0" aria-hidden="true" />
           {error}
         </p>
       ) : (
         showResolved && (
-          <p className="mt-1 font-mono text-xs text-slate-400 tabular-nums">
+          <p className="mt-1.5 font-mono text-xs text-slate-400 tabular-nums">
             {resolved.lat.toFixed(3)}°, {resolved.lon.toFixed(3)}°
           </p>
         )
       )}
-      <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label={`${label} presets`}>
+      <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label={`${label} presets`}>
         {PRESET_CHIPS.map((p) => {
           const active = value.trim().toLowerCase() === p.toLowerCase();
           return (
@@ -96,7 +97,7 @@ function Segmented({ labelId, options, value, onChange }) {
     <div
       role="radiogroup"
       aria-labelledby={labelId}
-      className="grid grid-cols-3 gap-1 rounded-lg border border-slate-700 bg-slate-950/70 p-1"
+      className="grid grid-cols-3 gap-1.5 rounded-lg border border-slate-700 bg-slate-950/70 p-1.5"
     >
       {options.map((o, i) => {
         const checked = o.key === value;
@@ -111,7 +112,7 @@ function Segmented({ labelId, options, value, onChange }) {
             tabIndex={checked ? 0 : -1}
             onClick={() => onChange(o.key)}
             onKeyDown={(e) => onKeyDown(e, i)}
-            className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-md px-1 py-1.5 text-center text-xs font-medium leading-tight transition-colors ${
+            className={`flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-md px-1.5 py-2 text-center text-xs font-medium leading-tight transition-colors ${
               checked
                 ? 'bg-cyan-400 text-slate-950 shadow'
                 : 'text-slate-300 hover:bg-slate-800 hover:text-slate-100'
@@ -134,7 +135,7 @@ function ChokepointSwitch({ label, checked, onToggle }) {
       role="switch"
       aria-checked={checked}
       onClick={onToggle}
-      className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border px-3 text-left text-sm transition-colors ${
+      className={`flex min-h-12 w-full items-center justify-between gap-2 rounded-lg border px-3 text-left text-sm transition-colors ${
         checked
           ? 'border-amber-400/70 bg-amber-400/10 text-amber-100'
           : 'border-slate-700 bg-slate-800/50 text-slate-200 hover:border-slate-500'
@@ -180,7 +181,7 @@ function DetourBadge({ closedCount, plan, isStale, loading }) {
   return (
     <div
       role="status"
-      className="flex items-center gap-3 rounded-lg border border-amber-400/70 bg-amber-400/10 p-3"
+      className="flex items-center gap-4 rounded-lg border border-amber-400/70 bg-amber-400/10 p-4"
     >
       <TriangleAlert className="size-6 shrink-0 text-amber-400" aria-hidden="true" />
       <div className="min-w-0 flex-1">
@@ -190,7 +191,7 @@ function DetourBadge({ closedCount, plan, isStale, loading }) {
             · {closedCount} closed
           </span>
         </p>
-        <p className="mt-0.5 text-xs text-amber-100/80">{detail}</p>
+        <p className="mt-1 text-xs text-amber-100/80">{detail}</p>
       </div>
       <p
         className={`shrink-0 font-mono text-xl font-semibold tabular-nums ${live ? 'text-amber-300' : 'text-amber-300/60'}`}
@@ -207,7 +208,7 @@ function ParamField({ label, unit, name, value, onChange, error, hint }) {
   const descId = `${id}-desc`;
   return (
     <div>
-      <label htmlFor={id} className="mb-1 block text-xs font-medium text-slate-300">
+      <label htmlFor={id} className="mb-1.5 block text-xs font-medium text-slate-300">
         {label}
       </label>
       <div className="relative">
@@ -228,7 +229,7 @@ function ParamField({ label, unit, name, value, onChange, error, hint }) {
           {unit}
         </span>
       </div>
-      <p id={descId} className={`mt-1 text-xs ${error ? 'text-rose-300' : 'text-slate-400'}`}>
+      <p id={descId} className={`mt-1.5 text-xs ${error ? 'text-rose-300' : 'text-slate-400'}`}>
         {error || hint}
       </p>
     </div>
@@ -249,7 +250,7 @@ function AdvancedParameters({ params, setParam, errors, showErrors }) {
         aria-expanded={expanded}
         aria-controls={panelId}
         onClick={() => setOpen((o) => !o)}
-        className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-medium text-slate-200 hover:bg-slate-800/60"
+        className="flex min-h-12 w-full items-center gap-3 rounded-lg px-4 text-left text-sm font-medium text-slate-200 hover:bg-slate-800/60"
       >
         <SlidersHorizontal className="size-4 text-slate-400" aria-hidden="true" />
         <span className="flex-1">Advanced parameters</span>
@@ -259,7 +260,7 @@ function AdvancedParameters({ params, setParam, errors, showErrors }) {
           aria-hidden="true"
         />
       </button>
-      <div id={panelId} hidden={!expanded} className="grid grid-cols-2 gap-3 border-t border-slate-700 p-3">
+      <div id={panelId} hidden={!expanded} className="grid grid-cols-2 gap-x-4 gap-y-5 border-t border-slate-700 p-4">
         <ParamField
           label="Max speed"
           unit="kn"
@@ -319,7 +320,7 @@ export default function RouteControlPanel({ planner, onCollapse }) {
         submit();
       }}
       aria-label="Route control panel"
-      className={`${PANEL} absolute bottom-24 left-4 top-4 z-10 flex w-96 max-w-[calc(100vw-2rem)] flex-col`}
+      className={`${PANEL} ${PANEL_INSET} absolute left-6 z-10 flex w-96 max-w-[calc(100vw-3rem)] flex-col`}
     >
       <PanelHeader icon={Compass} title="Route Control" subtitle="Plan · compare · avoid chokepoints">
         <IconButton label="Hide control panel" onClick={onCollapse}>
@@ -327,7 +328,7 @@ export default function RouteControlPanel({ planner, onCollapse }) {
         </IconButton>
       </PanelHeader>
 
-      <div className="flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4">
+      <div className="flex-1 space-y-6 overflow-y-auto overscroll-contain px-5 py-5">
         <datalist id={portsListId}>
           {PORTS.map((p) => (
             <option key={p.name} value={p.name} />
@@ -337,7 +338,7 @@ export default function RouteControlPanel({ planner, onCollapse }) {
         {/* Route inputs */}
         <section aria-labelledby="route-title">
           <SectionTitle id="route-title" icon={Route}>Route</SectionTitle>
-          <div className="space-y-2">
+          <div className="space-y-3">
             <LocationField
               label="Origin"
               name="origin"
@@ -379,7 +380,7 @@ export default function RouteControlPanel({ planner, onCollapse }) {
         {/* Chokepoints */}
         <section aria-labelledby="chokepoints-title">
           <SectionTitle id="chokepoints-title" icon={TriangleAlert}>Chokepoints &amp; detours</SectionTitle>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-3">
             {CHOKEPOINTS.map((c) => (
               <ChokepointSwitch
                 key={c.key}
@@ -389,20 +390,22 @@ export default function RouteControlPanel({ planner, onCollapse }) {
               />
             ))}
           </div>
-          <p className="mt-2 text-xs text-slate-400">Switch on to treat a chokepoint as closed.</p>
-          <div className="mt-2">
+          <p className="mt-3 text-xs text-slate-400">Switch on to treat a chokepoint as closed.</p>
+          <div className="mt-4">
             <DetourBadge closedCount={form.blockages.length} plan={plan} isStale={isStale} loading={loading} />
           </div>
         </section>
 
         <AdvancedParameters params={form.params} setParam={setParam} errors={errors} showErrors={showErrors} />
+
+        <InboxPanel />
       </div>
 
-      <footer className="space-y-2 border-t border-slate-800 p-4">
+      <footer className="space-y-3 border-t border-slate-800 p-5">
         {error && (
           <p
             role="alert"
-            className="flex items-start gap-2 rounded-lg border border-rose-400/60 bg-rose-950/60 p-3 text-xs text-rose-200"
+            className="flex items-start gap-2 rounded-lg border border-rose-400/60 bg-rose-950/60 p-3.5 text-xs text-rose-200"
           >
             <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <span>{error}</span>

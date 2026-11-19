@@ -1,26 +1,39 @@
-"""Real-time voyage fuel prediction backed by the XGBoost model trained on the
-real maritime CSV (see backend/scripts/train_xgboost.py).
+"""ML fuel benchmark: an XGBoost model trained on the voyages CSV (see scripts/train_xgboost.py).
 
-* Loads the trained artifacts once at startup (``load()``).
-* Maps live route-leg parameters + an Open-Meteo hourly forecast onto the
-  feature schema the model was trained with (``feature_columns.json``).
-* If the model has not been trained (or fails to load / predict), it falls back
-  to a baseline physics calculation and never raises.
+What it is, and what it is not
+  * It predicts ``fuel_consumption`` (the CSV target) from ship type, month, distance, fuel type, weather
+    label and engine efficiency. It has NO speed input, so it cannot predict ETA and it does not react to the
+    speed option chosen. It is therefore only a *benchmark* shown next to the cube-law figures; it never
+    replaces them (see ``trip_service.plan_trip``).
+  * The CSV does not document the unit of its target. Predictions are reported in ``dataset_fuel_units`` and
+    are never converted to, or mixed with, the tonnes of the cube-law model.
+  * Tree models extrapolate flat, so the service refuses to predict outside the training range of the
+    distance feature (``distance_min`` / ``distance_max`` in ``feature_columns.json``). Routes much longer than
+    the training data (e.g. Piraeus - Rotterdam) get ``status == "out_of_training_range"``.
 
-Notes on artifacts: ``voyage_xgb.json`` contains only the booster. The one-hot
-encoder and imputers fitted at training time live in ``voyage_pipeline.joblib``,
-so inference goes through that pipeline. ``voyage_xgb.json`` and
-``feature_columns.json`` are both required for the model to count as trained.
+Behaviour
+  * ``load()`` runs once at startup (``main.py`` lifespan) and never raises. Missing, unreadable or
+    inconsistent artifacts leave the service inactive; ``predict_leg`` then returns ``model_unavailable``.
+  * ``predict_leg`` never raises either. It always returns a dict with a ``status``:
+    ``ok`` | ``out_of_training_range`` | ``model_unavailable`` | ``invalid_input`` | ``unsupported_category``
+    | ``inference_failed``. Only ``ok`` carries a ``predicted_fuel``.
+  * Features the caller does not provide are filled with the training defaults (median / most frequent value
+    the pipeline's imputers learned) and listed in ``defaulted_features``; no uncontrolled NaN reaches the
+    model. A category that was explicitly provided but never seen in training is refused, not guessed.
+
+The pipeline (``voyage_pipeline.joblib``) contains the fitted imputers, the one-hot encoder and the booster,
+so inference goes through it. ``voyage_xgb.json`` is the same booster in XGBoost's portable format; it is not
+needed at runtime.
 """
 from __future__ import annotations
 
+import calendar
 import json
 import logging
 import math
-import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Callable, Mapping, Optional, Sequence
+from typing import Any, Mapping, Optional
 
 import numpy as np
 import pandas as pd
@@ -34,206 +47,159 @@ SCHEMA_JSON = MODEL_DIR / "feature_columns.json"
 PIPELINE_JOBLIB = MODEL_DIR / "voyage_pipeline.joblib"
 
 ENGINE_XGB = "xgboost_real_dataset"
-ENGINE_BASELINE = "physics_baseline"
+DEFAULT_TARGET_UNIT = "dataset_fuel_units"
+
+STATUS_OK = "ok"
+STATUS_OUT_OF_RANGE = "out_of_training_range"
+STATUS_UNAVAILABLE = "model_unavailable"
+STATUS_INVALID = "invalid_input"
+STATUS_UNSUPPORTED = "unsupported_category"
+STATUS_INFERENCE_FAILED = "inference_failed"
 
 KMH_PER_KNOT = 1.852
-MS_PER_KNOT = 0.514444
-
-# Open-Meteo hourly variable -> internal weather key.
-_WEATHER_SOURCES = {
-    "wind_speed_10m": "wind_speed",
-    "wind_direction_10m": "wind_direction",
-    "wind_gusts_10m": "wind_gusts",
-    "temperature_2m": "temperature_c",
-    "relative_humidity_2m": "humidity",
-    "pressure_msl": "pressure_hpa",
-    "cloud_cover": "cloud_cover",
-    "visibility": "visibility_m",
-    "precipitation": "precipitation_mm",
-    "wave_height": "wave_height_m",
-    "wave_period": "wave_period_s",
-    "wave_direction": "wave_direction",
-    "swell_wave_height": "swell_height_m",
-}
 
 
 def _norm(name: Any) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", str(name).strip().lower()).strip("_")
+    return "_".join("".join(ch if ch.isalnum() else " " for ch in str(name).strip().lower()).split())
 
 
-def _is_number(value: Any) -> bool:
-    return isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(value, bool) \
-        and math.isfinite(float(value))
+def _finite(value: Any) -> Optional[float]:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    return out if math.isfinite(out) else None
 
 
-# --------------------------------------------------------------------------- #
-# Baseline physics (fallback)
-# --------------------------------------------------------------------------- #
-# Reference daily fuel burn (tonnes/day) at a reference speed (knots), cubic
-# speed law. Replace `baseline_fn` in the constructor with your existing
-# calculation if you have one.
-_BASELINE_REFERENCE = {
-    "tanker": (35.0, 13.0),
-    "cargo": (30.0, 14.0),
-    "container": (60.0, 18.0),
-    "bulk": (28.0, 12.5),
-    "trawler": (6.0, 9.0),
-    "fishing": (6.0, 9.0),
-    "service": (10.0, 10.0),
-    "default": (25.0, 13.0),
-}
+class _Unsupported(Exception):
+    """A category that was explicitly provided is not one the model was trained on."""
+
+    def __init__(self, column: str, value: Any, known: set[str]):
+        self.column, self.value, self.known = column, value, known
+        super().__init__(f"{column}={value!r} is not a value seen in training; supported: {sorted(known)}")
 
 
-def baseline_fuel_physics(leg: Mapping[str, Any], weather: Mapping[str, float]) -> float:
-    """Cubic speed-law fuel estimate in tonnes, with a simple weather penalty."""
-    distance_nm = float(leg.get("distance_nm") or 0.0)
-    speed_kn = float(leg.get("speed_knots") or 0.0)
-    if distance_nm <= 0 or speed_kn <= 0:
-        return 0.0
-    ship_type = _norm(leg.get("ship_type") or "")
-    ref_daily, ref_speed = _BASELINE_REFERENCE["default"]
-    for key, ref in _BASELINE_REFERENCE.items():
-        if key != "default" and key in ship_type:
-            ref_daily, ref_speed = ref
-            break
-    hours = distance_nm / speed_kn
-    daily = ref_daily * (speed_kn / ref_speed) ** 3
-    wind_kn = float(weather.get("wind_speed_kn", 0.0) or 0.0)
-    wave_m = float(weather.get("wave_height_m", 0.0) or 0.0)
-    penalty = 1.0 + 0.008 * wind_kn + 0.05 * wave_m
-    return float(daily * hours / 24.0 * penalty)
-
-
-# --------------------------------------------------------------------------- #
-# Service
-# --------------------------------------------------------------------------- #
 class MLPredictionService:
-    def __init__(self, model_dir: Path | None = None,
-                 baseline_fn: Optional[Callable[[Mapping[str, Any], Mapping[str, float]], float]] = None):
+    def __init__(self, model_dir: Path | None = None):
         self.model_dir = Path(model_dir) if model_dir else MODEL_DIR
-        self.baseline_fn = baseline_fn or baseline_fuel_physics
         self.pipeline = None
         self.schema: dict[str, Any] = {}
-        self.categories: dict[str, set[str]] = {}
+        self.categories: dict[str, set[str]] = {}   # categorical column -> values seen in training
+        self.defaults: dict[str, Any] = {}          # column -> training default (median / most frequent)
         self.active = False
         self.fallback_reason: Optional[str] = "model not loaded"
 
     # -- loading ----------------------------------------------------------- #
     def load(self) -> bool:
-        """Load trained artifacts. Never raises; returns True when XGBoost is active."""
-        self.pipeline, self.schema, self.categories, self.active = None, {}, {}, False
-        model_json = self.model_dir / MODEL_JSON.name
+        """Load the trained artifacts. Never raises; returns True when the XGBoost model is active."""
+        self.pipeline, self.schema, self.categories, self.defaults, self.active = None, {}, {}, {}, False
         schema_json = self.model_dir / SCHEMA_JSON.name
         pipeline_path = self.model_dir / PIPELINE_JOBLIB.name
 
-        missing = [p.name for p in (model_json, schema_json, pipeline_path) if not p.is_file()]
+        missing = [p.name for p in (schema_json, pipeline_path) if not p.is_file()]
         if missing:
             self.fallback_reason = f"model artifacts not found ({', '.join(missing)}); run scripts/train_xgboost.py"
-            logger.warning("XGBoost model unavailable, using physics baseline: %s", self.fallback_reason)
+            logger.warning("ML fuel benchmark inactive: %s", self.fallback_reason)
             return False
         try:
             import joblib
 
             schema = json.loads(schema_json.read_text())
-            if not schema.get("feature_columns"):
-                raise ValueError("feature_columns.json has no feature_columns")
+            self._validate_schema(schema)
             pipeline = joblib.load(pipeline_path)
-            self.categories = self._read_categories(pipeline, schema)
-            self.pipeline, self.schema, self.active = pipeline, schema, True
-            self.fallback_reason = None
-            logger.info("Loaded XGBoost voyage model (validation R²=%.4f)", self.validation_r2 or float("nan"))
+            categories, defaults = self._read_vocabulary(pipeline, schema)
+            self.pipeline, self.schema, self.categories, self.defaults = pipeline, schema, categories, defaults
+            self.active, self.fallback_reason = True, None
+            logger.info("ML fuel benchmark active: XGBoost, validation R2=%s, training distance range %.1f-%.1f, unit=%s",
+                        (schema.get("validation_metrics") or {}).get("r2"), schema["distance_min"],
+                        schema["distance_max"], schema.get("target_unit", DEFAULT_TARGET_UNIT))
         except Exception as exc:  # noqa: BLE001 - must never crash startup
+            self.pipeline, self.schema, self.categories, self.defaults, self.active = None, {}, {}, {}, False
             self.fallback_reason = f"model failed to load: {exc}"
-            logger.exception("Failed to load XGBoost model; using physics baseline")
-            self.pipeline, self.schema, self.categories, self.active = None, {}, {}, False
+            logger.exception("ML fuel benchmark inactive: model failed to load")
         return self.active
 
     @staticmethod
-    def _read_categories(pipeline, schema) -> dict[str, set[str]]:
+    def _validate_schema(schema: Mapping[str, Any]) -> None:
+        columns = schema.get("feature_columns")
+        if not columns:
+            raise ValueError("feature_columns.json has no feature_columns")
+        if schema.get("distance_column") not in columns:
+            raise ValueError("feature_columns.json has no distance_column; retrain with scripts/train_xgboost.py")
+        lo, hi = _finite(schema.get("distance_min")), _finite(schema.get("distance_max"))
+        if lo is None or hi is None or lo > hi:
+            raise ValueError("feature_columns.json has no valid distance_min/distance_max; "
+                             "retrain with scripts/train_xgboost.py")
+
+    @staticmethod
+    def _read_vocabulary(pipeline, schema) -> tuple[dict[str, set[str]], dict[str, Any]]:
+        """Categories seen in training and the imputers' fill values (= the explicit training defaults)."""
         cats: dict[str, set[str]] = {}
+        defaults: dict[str, Any] = {}
         try:
-            enc = pipeline.named_steps["preprocess"].named_transformers_["categorical"].named_steps["onehot"]
-            for col, values in zip(schema.get("categorical_columns", []), enc.categories_):
+            pre = pipeline.named_steps["preprocess"]
+        except Exception:  # noqa: BLE001
+            return cats, defaults
+        try:
+            branch = pre.named_transformers_["categorical"].named_steps
+            for col, values, fill in zip(schema.get("categorical_columns", []), branch["onehot"].categories_,
+                                         branch["imputer"].statistics_):
                 cats[col] = {str(v) for v in values}
+                defaults[col] = str(fill)
         except Exception:  # noqa: BLE001 - vocabulary is optional
             pass
-        return cats
+        try:
+            imputer = pre.named_transformers_["numeric"].named_steps["imputer"]
+            for col, fill in zip(schema.get("numeric_columns", []), imputer.statistics_):
+                defaults[col] = float(fill)
+        except Exception:  # noqa: BLE001
+            pass
+        return cats, defaults
 
     # -- metadata ---------------------------------------------------------- #
-    @property
-    def validation_r2(self) -> Optional[float]:
-        return (self.schema.get("validation_metrics") or {}).get("r2") if self.active else None
-
     def metadata(self) -> dict[str, Any]:
-        """Fields to merge into API response metadata."""
+        """Status block for /health and for API responses."""
         if not self.active:
-            return {"prediction_engine": ENGINE_BASELINE, "fallback_reason": self.fallback_reason}
-        metrics = self.schema.get("validation_metrics", {})
+            return {"status": "fallback", "prediction_engine": None, "fallback_reason": self.fallback_reason,
+                    "target_unit": DEFAULT_TARGET_UNIT}
+        metrics = self.schema.get("validation_metrics") or {}
         return {
+            "status": "active",
             "prediction_engine": ENGINE_XGB,
+            "fallback_reason": None,
+            "model_target": self.schema.get("target_column"),
+            "target_unit": self.schema.get("target_unit", DEFAULT_TARGET_UNIT),
+            "training_distance_range": {"min": self.schema["distance_min"], "max": self.schema["distance_max"]},
+            "model_training_rows": self.schema.get("training_rows"),
+            "model_source_csv": self.schema.get("source_csv"),
             "model_validation_r2": metrics.get("r2"),
             "model_validation_mae": metrics.get("mae"),
             "model_validation_rmse": metrics.get("rmse"),
-            "model_target": self.schema.get("target_column"),
-            "model_training_rows": self.schema.get("training_rows"),
-            "model_source_csv": self.schema.get("source_csv"),
         }
 
-    # -- weather ----------------------------------------------------------- #
+    # -- feature preparation ------------------------------------------------ #
     @staticmethod
-    def _parse_time(value: Any) -> Optional[datetime]:
-        if isinstance(value, datetime):
-            dt = value
-        else:
-            try:
-                dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-            except ValueError:
-                return None
-        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
-
-    def summarize_weather(self, hourly: Optional[Mapping[str, Sequence[Any]]], start_time: Any = None,
-                          duration_h: Optional[float] = None, wind_speed_unit: str = "kmh") -> dict[str, float]:
-        """Average the Open-Meteo hourly forecast over the leg's time window.
-
-        ``wind_speed_unit`` is the unit Open-Meteo returned (its default is km/h;
-        'kn', 'ms' and 'mph' are also handled). Wind is exposed as ``wind_speed_kn``.
-        """
-        if not hourly or not hourly.get("time"):
+    def _weather_inputs(weather: Optional[Mapping[str, Any]]) -> dict[str, float]:
+        """Accepts the dict produced by weather_service.fetch_route_weather (wind in km/h) directly."""
+        if not weather or weather.get("available") is False:
             return {}
-        times = [self._parse_time(t) for t in hourly["time"]]
-        idx = list(range(len(times)))
-        start = self._parse_time(start_time) if start_time else None
-        if start is not None and all(t is not None for t in times):
-            end = start + timedelta(hours=max(duration_h or 1.0, 1.0))
-            window = [i for i, t in enumerate(times) if start - timedelta(hours=1) <= t <= end]
-            idx = window or idx
-        elif duration_h:
-            idx = idx[: max(int(math.ceil(duration_h)), 1)]
-
         out: dict[str, float] = {}
-        for source, key in _WEATHER_SOURCES.items():
-            series = hourly.get(source)
-            if not series:
-                continue
-            vals = [float(series[i]) for i in idx if i < len(series) and _is_number(series[i])]
-            if not vals:
-                continue
-            if key.endswith("direction"):  # circular mean
-                rad = np.radians(vals)
-                out[key] = float(np.degrees(np.arctan2(np.mean(np.sin(rad)), np.mean(np.cos(rad)))) % 360)
-            else:
-                out[key] = float(np.mean(vals))
-
-        unit = wind_speed_unit.lower().replace("/", "").replace("_", "")
-        factor = {"kmh": 1 / KMH_PER_KNOT, "kn": 1.0, "ms": 1 / MS_PER_KNOT, "mph": 0.868976}.get(unit, 1 / KMH_PER_KNOT)
-        for src in ("wind_speed", "wind_gusts"):
-            if src in out:
-                out[f"{src}_kn"] = out[src] * factor
+        kn = _finite(weather.get("wind_speed_kn"))
+        if kn is None:
+            kmh = _finite(weather.get("wind_speed_kmh"))
+            kn = None if kmh is None else kmh / KMH_PER_KNOT
+        if kn is not None:
+            out["wind_speed_kn"] = kn
+        wave = _finite(weather.get("wave_height_m"))
+        if wave is not None:
+            out["wave_height_m"] = wave
         return out
 
     @staticmethod
-    def _weather_label(weather: Mapping[str, float]) -> Optional[str]:
-        wind, wave = weather.get("wind_speed_kn"), weather.get("wave_height_m")
+    def _weather_label(wx: Mapping[str, float]) -> Optional[str]:
+        wind, wave = wx.get("wind_speed_kn"), wx.get("wave_height_m")
         if wind is None and wave is None:
             return None
         wind, wave = wind or 0.0, wave or 0.0
@@ -243,130 +209,142 @@ class MLPredictionService:
             return "moderate"
         return "calm"
 
-    # -- feature mapping ---------------------------------------------------- #
-    def _feature_value(self, column: str, leg: Mapping[str, Any], ctx: Mapping[str, Any]) -> Any:
-        """Map one trained feature column to a live value (NaN when unknown)."""
-        key = _norm(column)
-        tokens = set(key.split("_"))
-        kmh = "kmh" in tokens or ("km" in tokens and "h" in tokens)
-        ms = "ms" in tokens or ("m" in tokens and "s" in tokens)
-
-        # explicit leg values always win
-        for k, v in leg.items():
-            if _norm(k) == key and v is not None:
-                return v
-
-        if "wind" in tokens and ("direction" in tokens or "dir" in tokens):
-            return ctx.get("wind_direction", np.nan)
-        if "wind" in tokens:
-            kn = ctx.get("wind_speed_kn")
-            if kn is None:
-                return np.nan
-            return kn * KMH_PER_KNOT if kmh else kn * MS_PER_KNOT if ms else kn
-        if tokens & {"wave", "waves", "swell"}:
-            return ctx.get("wave_height_m", np.nan)
-        if tokens & {"temperature", "temp"}:
-            return ctx.get("temperature_c", np.nan)
-        if "humidity" in tokens:
-            return ctx.get("humidity", np.nan)
-        if "pressure" in tokens:
-            return ctx.get("pressure_hpa", np.nan)
-        if "cloud" in tokens:
-            return ctx.get("cloud_cover", np.nan)
-        if "visibility" in tokens:
-            return ctx.get("visibility_m", np.nan)
-        if tokens & {"precipitation", "rain"}:
-            return ctx.get("precipitation_mm", np.nan)
-        if "distance" in tokens:
-            return ctx["distance_nm"] * KMH_PER_KNOT if "km" in tokens else ctx["distance_nm"]
-        if "speed" in tokens:
-            kn = ctx["speed_knots"]
-            return kn * KMH_PER_KNOT if kmh else kn * MS_PER_KNOT if ms else kn
-        if tokens & {"duration", "hours"}:
-            return ctx["duration_h"]
-        if "days" in tokens:
-            return ctx["duration_h"] / 24.0
-        if "weather" in tokens:
-            label = self._weather_label(ctx)
-            known = self.categories.get(column)
-            if label and known:
-                match = next((c for c in known if c.strip().lower() == label), None)
-                return match if match is not None else np.nan
-            return label if label and not known else np.nan
-        if key in {"ship_type", "vessel_type", "type"} or ("type" in tokens and tokens & {"ship", "vessel"}):
-            return leg.get("ship_type", np.nan)
-        # engine_efficiency, fuel_type, route/month, etc. unknown -> imputed by the pipeline
-        return np.nan
-
-    def build_features(self, leg: Mapping[str, Any], weather: Mapping[str, float]) -> pd.DataFrame:
-        distance = float(leg["distance_nm"])
-        speed = float(leg["speed_knots"])
-        ctx = dict(weather)
-        ctx.update({"distance_nm": distance, "speed_knots": speed, "duration_h": distance / speed})
-        columns = self.schema["feature_columns"]
-        categorical = set(self.schema.get("categorical_columns", []))
-        row: dict[str, Any] = {}
-        for col in columns:
-            value = self._feature_value(col, leg, ctx)
-            if col in categorical:
-                row[col] = value if isinstance(value, str) else (np.nan if value is None or
-                           (isinstance(value, float) and math.isnan(value)) else str(value))
-            else:
+    @staticmethod
+    def _month_name(leg: Mapping[str, Any]) -> Optional[str]:
+        """Month of the voyage from leg['month'] (name or 1-12) or leg['date'] / leg['start_time']."""
+        raw = leg.get("month")
+        if raw is None:
+            when = leg.get("date") or leg.get("start_time")
+            if isinstance(when, str):
                 try:
-                    row[col] = float(value)
-                except (TypeError, ValueError):
-                    row[col] = np.nan
-        frame = pd.DataFrame([row], columns=columns)
+                    when = datetime.fromisoformat(when.replace("Z", "+00:00"))
+                except ValueError:
+                    when = None
+            if isinstance(when, (datetime, date)):
+                return calendar.month_name[when.month]
+            return None
+        number = _finite(raw)
+        if number is not None:
+            return calendar.month_name[int(number)] if number == int(number) and 1 <= int(number) <= 12 else str(raw)
+        return str(raw)
+
+    def _match_category(self, column: str, value: Any, explicit: bool) -> Optional[str]:
+        if value is None or (isinstance(value, float) and math.isnan(value)) or not str(value).strip():
+            return None
+        text = str(value).strip()
+        known = self.categories.get(column)
+        if not known:
+            return text  # no vocabulary available: the encoder ignores unseen values
+        for candidate in known:
+            if candidate.lower() == text.lower():
+                return candidate
+        if explicit:
+            raise _Unsupported(column, value, known)
+        return None
+
+    def build_features(self, leg: Mapping[str, Any], weather: Optional[Mapping[str, Any]] = None
+                       ) -> tuple[pd.DataFrame, dict[str, Any], list[str]]:
+        """One-row feature frame in the trained column order, the values used, and the defaulted columns."""
+        wx = self._weather_inputs(weather)
+        label = self._weather_label(wx)
+        distance_col = self.schema["distance_column"]
+        categorical = set(self.schema.get("categorical_columns", []))
+        used: dict[str, Any] = {}
+        defaulted: list[str] = []
+        for col in self.schema["feature_columns"]:
+            key = _norm(col)
+            if col == distance_col:
+                raw, derived = float(leg["distance_nm"]), False
+            elif key == "month":
+                raw, derived = self._month_name(leg), leg.get("month") is None
+            elif key in {"ship_type", "vessel_type"}:
+                raw, derived = leg.get("ship_type"), False
+            elif key in {"weather_conditions", "weather", "weather_condition"}:
+                raw, derived = label, True
+            else:  # fuel_type, engine_efficiency, or a column added by a later retraining
+                raw, derived = leg.get(col, leg.get(key)), False
+
+            if col in categorical:
+                value = self._match_category(col, raw, explicit=raw is not None and not derived)
+            else:
+                value = _finite(raw)
+            if value is None:
+                value = self.defaults.get(col, np.nan)
+                defaulted.append(col)
+            used[col] = value
+        frame = pd.DataFrame([used], columns=self.schema["feature_columns"])
         for col in categorical:
             frame[col] = frame[col].astype(object)
-        return frame
+        return frame, {k: (None if isinstance(v, float) and math.isnan(v) else v) for k, v in used.items()}, defaulted
 
     # -- prediction --------------------------------------------------------- #
-    def predict_leg(self, leg: Mapping[str, Any], hourly: Optional[Mapping[str, Sequence[Any]]] = None,
-                    wind_speed_unit: str = "kmh") -> dict[str, Any]:
-        """Predict fuel for one route leg.
+    def _result(self, status: str, message: str, **extra: Any) -> dict[str, Any]:
+        lo = self.schema.get("distance_min")
+        hi = self.schema.get("distance_max")
+        return {
+            "status": status,
+            "engine": ENGINE_XGB if self.active else None,
+            "predicted_fuel": None,
+            "unit": self.schema.get("target_unit", DEFAULT_TARGET_UNIT),
+            "distance_nm": None,
+            "training_distance_range": None if lo is None else {"min": lo, "max": hi},
+            "inputs_used": {},
+            "defaulted_features": [],
+            "message": message,
+            **extra,
+        }
 
-        ``leg`` needs ``distance_nm`` and ``speed_knots``; optional: ``ship_type``,
-        ``start_time`` (ISO string/datetime) and any trained column by name
-        (e.g. ``engine_efficiency``). Returns ``fuel`` plus the engine used.
+    def predict_leg(self, leg: Mapping[str, Any], weather: Optional[Mapping[str, Any]] = None) -> dict[str, Any]:
+        """Fuel benchmark for one route. Never raises.
+
+        ``leg``: ``distance_nm`` (required); optional ``ship_type``, ``fuel_type``, ``engine_efficiency`` and
+        ``month`` (name or 1-12) or ``date``. ``weather``: the dict from ``weather_service.fetch_route_weather``
+        (``wind_speed_kmh`` is converted to knots here); no hourly forecast is needed.
         """
+        distance = _finite(leg.get("distance_nm"))
+        if distance is None or distance <= 0:
+            return self._result(STATUS_INVALID, "distance_nm must be a positive number.")
+        base = {"distance_nm": distance}
+
+        if not self.active:
+            return self._result(STATUS_UNAVAILABLE,
+                                f"ML fuel benchmark unavailable ({self.fallback_reason}). ETA and cube-law fuel "
+                                "are computed as usual and are not affected.", **base)
+        lo, hi = float(self.schema["distance_min"]), float(self.schema["distance_max"])
+        if not lo <= distance <= hi:
+            return self._result(
+                STATUS_OUT_OF_RANGE,
+                f"Route distance {distance:.1f} is outside the model's training range ({lo:.1f}-{hi:.1f}); tree "
+                "models extrapolate flat, so no prediction is made. Use the cube-law figures.", **base)
         try:
-            distance, speed = float(leg["distance_nm"]), float(leg["speed_knots"])
-            if distance <= 0 or speed <= 0:
-                raise ValueError("distance_nm and speed_knots must be positive")
-        except (KeyError, TypeError, ValueError) as exc:
-            logger.warning("Invalid leg input: %s", exc)
-            return {"fuel": 0.0, "prediction_engine": ENGINE_BASELINE, "error": str(exc)}
-
-        weather = self.summarize_weather(hourly, leg.get("start_time"), distance / speed, wind_speed_unit)
-        if self.active:
-            try:
-                features = self.build_features(leg, weather)
-                fuel = max(float(self.pipeline.predict(features)[0]), 0.0)
-                return {"fuel": fuel, "prediction_engine": ENGINE_XGB, "duration_h": distance / speed,
-                        "weather": weather}
-            except Exception:  # noqa: BLE001 - degrade gracefully per request
-                logger.exception("XGBoost inference failed; using physics baseline for this leg")
-        fuel = float(self.baseline_fn(leg, weather))
-        return {"fuel": fuel, "prediction_engine": ENGINE_BASELINE, "duration_h": distance / speed,
-                "weather": weather}
-
-    def predict_route(self, legs: Sequence[Mapping[str, Any]], hourly: Optional[Mapping[str, Sequence[Any]]] = None,
-                      wind_speed_unit: str = "kmh") -> dict[str, Any]:
-        """Predict every leg and return totals plus API metadata."""
-        results = [self.predict_leg(leg, hourly, wind_speed_unit) for leg in legs]
-        engines = {r["prediction_engine"] for r in results}
-        meta = self.metadata()
-        if self.active and engines != {ENGINE_XGB}:  # some leg fell back at runtime
-            meta = {**meta, "prediction_engine": ENGINE_BASELINE if engines == {ENGINE_BASELINE} else "mixed"}
-        return {"legs": results, "total_fuel": float(sum(r["fuel"] for r in results)), "metadata": meta}
+            features, used, defaulted = self.build_features(leg, weather)
+        except _Unsupported as exc:
+            return self._result(STATUS_UNSUPPORTED, f"{exc}.", **base)
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("ML fuel benchmark: feature preparation failed")
+            return self._result(STATUS_INFERENCE_FAILED, f"Feature preparation failed: {exc}", **base)
+        try:
+            fuel = float(self.pipeline.predict(features)[0])
+            if not math.isfinite(fuel):
+                raise ValueError("model returned a non-finite value")
+        except Exception as exc:  # noqa: BLE001 - degrade gracefully per request
+            logger.exception("ML fuel benchmark: inference failed")
+            return self._result(STATUS_INFERENCE_FAILED, f"Inference failed: {exc}", inputs_used=used,
+                                defaulted_features=defaulted, **base)
+        note = (f" Defaulted (not provided): {', '.join(defaulted)}." if defaulted else "")
+        return self._result(
+            STATUS_OK,
+            "Historical fuel-consumption benchmark from an XGBoost model trained on a voyages dataset, in dataset "
+            "fuel units (not tonnes). It does not use vessel speed and does not affect ETA or cube-law fuel."
+            + note,
+            predicted_fuel=max(fuel, 0.0), inputs_used=used, defaulted_features=defaulted, **base)
 
 
 _service: Optional[MLPredictionService] = None
 
 
 def get_ml_prediction_service() -> MLPredictionService:
-    """Process-wide singleton. Call once at startup so the model loads eagerly."""
+    """Process-wide singleton, loaded eagerly in the app lifespan (and lazily here if nobody did)."""
     global _service
     if _service is None:
         _service = MLPredictionService()

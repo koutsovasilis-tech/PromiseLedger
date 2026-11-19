@@ -20,3 +20,19 @@ export function windSeverity(kmh) {
   if (kmh <= 40) return { key: 'moderate', label: 'Moderate', color: '#fbbf24' };
   return { key: 'strong', label: 'Strong', color: '#fb7185' };
 }
+
+/** Hours -> "2d 5h" / "7.5 h". */
+export function fmtDuration(hours) {
+  if (!Number.isFinite(hours)) return '—';
+  if (hours < 24) return `${get(1).format(hours)} h`;
+  const d = Math.floor(hours / 24);
+  return `${d}d ${Math.round(hours - d * 24)}h`;
+}
+
+const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+/** Degrees -> "087° E". */
+export function fmtHeading(deg) {
+  if (!Number.isFinite(deg)) return '—';
+  const d = ((Math.round(deg) % 360) + 360) % 360;
+  return `${String(d).padStart(3, '0')}° ${COMPASS[Math.round(d / 22.5) % 16]}`;
+}
