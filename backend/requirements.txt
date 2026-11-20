@@ -1,18 +1,17 @@
-fastapi
-uvicorn[standard]
-sqlalchemy[asyncio]
-asyncpg
-psycopg2-binary
-python-dotenv
-pydantic
-pydantic-settings
-httpx
-python-dateutil
-numpy
-sqlglot
-pytest
-requests
-searoute
+fastapi==0.162.0
+uvicorn[standard]==0.54.0
+sqlalchemy[asyncio]==2.1.8
+asyncpg==0.32.0
+psycopg2-binary==2.9.13
+python-dotenv==1.2.4
+pydantic==2.14.3
+pydantic-settings==2.16.2
+httpx==0.28.1
+python-dateutil==2.9.0.post0
+numpy==2.5.4
+sqlglot==30.30.0
+requests==2.34.2
+searoute==1.6.0
 # ML fuel benchmark: models/voyage_pipeline.joblib is a pickle, so these must match the environment
 # that ran scripts/train_xgboost.py (artifacts: scikit-learn 1.9.1, xgboost 3.4.1; pandas/joblib are the
 # versions of the environment used for the audit, the artifacts do not record them). Retrain after bumping.
