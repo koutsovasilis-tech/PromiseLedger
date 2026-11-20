@@ -1,10 +1,10 @@
 import logging
-import re
 
 import sqlglot
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy import text
 from sqlglot import exp
+from sqlglot.tokens import Tokenizer, TokenType
 
 from app.config import settings
 from app.db import ro_engine
@@ -20,7 +20,7 @@ vessels(vessel_id, vessel_name, max_speed_knots, fuel_efficiency_rating[-10..10,
 routes(route_id, origin_port, destination_port, distance_nm, is_restricted, fee, co2_emissions_tons, eco_rating['A+'|'A'|'B'|'C'])
 trips(trip_id, vessel_id, route_id, fuel_consumed_tons, estimated_cost)
 suppliers(supplier_id, supplier_name, port_location_latitude, port_location_longitude, product_item, price_eur, email, phone)
-counterparties(counterparty_id, name, type['agent'|'supplier'|'terminal'], supplier_id)
+counterparties(counterparty_id, name, type['agent'|'supplier'|'terminal'])
 promises(promise_id, counterparty_id, port, promise_type['berth'|'bunkers'|'eta'|'pilot'|'other'], promised_time, actual_time, created_at)
 recommendations(recommendation_id, promise_id, vessel_id, route_id, baseline_speed_knots, recommended_speed_knots, predicted_berth_time, fuel_saved_tons, cost_saved_usd, status, decided_by, decided_at)
 promise_history(promise_id, counterparty, counterparty_type, port, promise_type, promised_time, actual_time, delay_hours)  -- VIEW: only promises with known outcome; delay_hours = actual - promised, positive = late
@@ -52,21 +52,80 @@ ANSWER_SYSTEM = """You summarize SQL query results to answer the user's question
 - ALWAYS reply in the exact same language as the user's Question (e.g., if the question is in Greek, reply ONLY in Greek)."""
 
 
-_UNQUOTED_LIKE = re.compile(r"\b(ilike|like)\s+(?![\'\"(])(\w*%[\w%]*)", re.IGNORECASE)
-
-
-def fix_unquoted_like(sql: str) -> str:
-    return _UNQUOTED_LIKE.sub(lambda m: f"{m.group(1)} '{m.group(2)}'", sql)
-
-
 class UnsafeSQL(ValueError):
     pass
 
 
+# Η μοναδική επιτρεπόμενη "κανονικοποίηση": LIKE/ILIKE με pattern χωρίς εισαγωγικά (π.χ. ILIKE %pilot%).
+# Δουλεύουμε σε επίπεδο tokens (όχι regex πάνω στο κείμενο): μέσα σε string literals δεν αγγίζουμε ποτέ τίποτα,
+# και το pattern αποτελείται αποκλειστικά από tokens % / λέξη / αριθμό που ακουμπούν μεταξύ τους.
+_PATTERN_PARTS = {TokenType.MOD, TokenType.VAR, TokenType.NUMBER}
+
+
+def quote_bare_like_patterns(sql: str) -> str:
+    try:
+        tokens = Tokenizer().tokenize(sql)
+    except sqlglot.errors.SqlglotError as e:
+        raise UnsafeSQL(f"Μη έγκυρο SQL: {e}") from e
+
+    spans: list[tuple[int, int]] = []  # (start, end_exclusive) των pattern που θα μπουν σε εισαγωγικά
+    i = 0
+    while i < len(tokens) - 1:
+        if tokens[i].token_type not in (TokenType.LIKE, TokenType.ILIKE):
+            i += 1
+            continue
+        j = i + 1
+        group = []
+        while j < len(tokens) and tokens[j].token_type in _PATTERN_PARTS:
+            tok = tokens[j]
+            if sql[tok.start:tok.end + 1] != tok.text:  # αν οι θέσεις δεν συμφωνούν, δεν πειράζουμε τίποτα
+                group = []
+                break
+            if group and tok.start != group[-1].end + 1:  # πρέπει να ακουμπούν (χωρίς κενό)
+                break
+            group.append(tok)
+            j += 1
+        if group and any(t.token_type == TokenType.MOD for t in group):
+            spans.append((group[0].start, group[-1].end + 1))
+        i = max(j, i + 1)
+
+    for start, end in reversed(spans):
+        sql = f"{sql[:start]}'{sql[start:end]}'{sql[end:]}"
+    return sql
+
+
+# Ρητή allowlist συναρτήσεων. ΚΑΘΕ κόμβος exp.Func (typed ή Anonymous) πρέπει να ανήκει εδώ, αλλιώς απορρίπτεται.
+# Cast/Case είναι σύνταξη (x::numeric, CASE WHEN), όχι κλήσεις συναρτήσεων βάσης.
+_ALLOWED_FUNC_NAMES = {"count", "sum", "avg", "min", "max", "coalesce", "round", "date_trunc", "extract",
+                       "lower", "upper", "nullif", "abs"}
+_ALLOWED_FUNC_CLASSES = tuple(
+    getattr(exp, n) for n in (
+        "Count", "Sum", "Avg", "Min", "Max", "Coalesce", "Round", "DateTrunc", "TimestampTrunc", "Extract",
+        "Lower", "Upper", "Nullif", "Abs", "Cast", "Case",
+    ) if hasattr(exp, n)
+)
+# Defense in depth: ονόματα που απορρίπτονται ανεξάρτητα από το πώς τα αναγνωρίζει ο parser.
+_BLOCKED_NAME_PREFIXES = ("pg_", "set_config", "lo_", "dblink", "generate_series", "current_setting",
+                          "txid_", "query_to_xml", "xpath", "version", "inet_")
+# Κόμβοι που παράγουν γραμμές/πίνακες από συναρτήσεις ή τρέχουν κώδικα ανά γραμμή.
+_BLOCKED_NODE_CLASSES = tuple(
+    getattr(exp, n) for n in ("Lateral", "Unnest", "GenerateSeries", "Command", "Into", "Values")
+    if hasattr(exp, n)
+)
+
+
+def _func_label(fn: exp.Expression) -> str:
+    try:
+        return (fn.name if isinstance(fn, exp.Anonymous) else fn.sql_name()).lower()
+    except Exception:
+        return type(fn).__name__.lower()
+
+
 # 1ο επίπεδο άμυνας. Το 2ο είναι ο χρήστης μόνο για ανάγνωση και το statement_timeout στη βάση.
 def validate_sql(sql: str) -> str:
+    cleaned = quote_bare_like_patterns(sql.strip().rstrip(";").strip())
     try:
-        statements = [st for st in sqlglot.parse(fix_unquoted_like(sql.strip().rstrip(";")), read="postgres") if st is not None]
+        statements = [st for st in sqlglot.parse(cleaned, read="postgres") if st is not None]
     except sqlglot.errors.SqlglotError as e:
         raise UnsafeSQL(f"Μη έγκυρο SQL: {e}") from e
     if len(statements) != 1:
@@ -74,19 +133,32 @@ def validate_sql(sql: str) -> str:
     tree = statements[0]
     if not isinstance(tree, exp.Select):
         raise UnsafeSQL("Επιτρέπεται μόνο SELECT")
-    if tree.find(exp.Into):
-        raise UnsafeSQL("SELECT INTO δεν επιτρέπεται")
+    if tree.args.get("locks"):
+        raise UnsafeSQL("FOR UPDATE/SHARE δεν επιτρέπεται")
 
     cte_names = {c.alias_or_name.lower() for c in tree.find_all(exp.CTE)}
-    for t in tree.find_all(exp.Table):
-        name = t.name.lower()
-        if name not in ALLOWED_TABLES and name not in cte_names:
-            raise UnsafeSQL(f"Πίνακας εκτός allowlist: {t.name}")
-        if t.db:
-            raise UnsafeSQL("Δεν επιτρέπονται schema-qualified πίνακες")
-    for fn in tree.find_all(exp.Anonymous):
-        if fn.name.lower().startswith(("pg_", "set_config", "lo_", "dblink")):
-            raise UnsafeSQL(f"Συνάρτηση δεν επιτρέπεται: {fn.name}")
+    for node in tree.walk():
+        if isinstance(node, _BLOCKED_NODE_CLASSES):
+            raise UnsafeSQL(f"Δεν επιτρέπεται: {type(node).__name__}")
+        if isinstance(node, exp.Table):
+            # Πίνακας-συνάρτηση (FROM generate_series(...), FROM pg_ls_dir(...)) δεν έχει Identifier στο this.
+            if not isinstance(node.this, exp.Identifier):
+                raise UnsafeSQL("Δεν επιτρέπονται συναρτήσεις/εκφράσεις στο FROM")
+            if node.db or node.catalog:
+                raise UnsafeSQL("Δεν επιτρέπονται schema-qualified πίνακες")
+            name = node.name.lower()
+            if name not in ALLOWED_TABLES and name not in cte_names:
+                raise UnsafeSQL(f"Πίνακας εκτός allowlist: {node.name}")
+        if isinstance(node, exp.Func):
+            label = _func_label(node)
+            if label.startswith(_BLOCKED_NAME_PREFIXES):
+                raise UnsafeSQL(f"Συνάρτηση δεν επιτρέπεται: {label}")
+            if isinstance(node, exp.Anonymous):
+                # Άγνωστη στον parser συνάρτηση: επιτρέπεται μόνο αν το όνομά της είναι στην allowlist.
+                if label not in _ALLOWED_FUNC_NAMES:
+                    raise UnsafeSQL(f"Συνάρτηση εκτός allowlist: {label}")
+            elif not isinstance(node, _ALLOWED_FUNC_CLASSES):
+                raise UnsafeSQL(f"Συνάρτηση εκτός allowlist: {label}")
 
     inner = tree.sql(dialect="postgres")
     return f"SELECT * FROM ({inner}) AS q LIMIT {settings.sql_row_limit}"
