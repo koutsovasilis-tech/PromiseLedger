@@ -14,6 +14,13 @@ class Settings(BaseSettings):
     def _use_asyncpg(cls, v: str) -> str:
         return v.replace("postgresql://", "postgresql+asyncpg://", 1) if v.startswith("postgresql://") else v
 
+    # Διευθύνσεις του frontend που επιτρέπονται από τον browser (χωρισμένες με κόμμα)
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
     # Ollama
     ollama_url: str = "http://ollama:11434"
     ollama_model: str = "qwen2.5:7b"
