@@ -21,10 +21,11 @@ Team: `George-Anastasios Koutsovasilis, Sotiris Papaswthriou, Alexandros Drakopo
 6. [Tech stack](#tech-stack)
 7. [Data and assumptions](#data-and-assumptions)
 8. [Run it](#run-it)
-9. [Tests](#tests)
-10. [What is real and what is not](#what-is-real-and-what-is-not)
-11. [Known limits and what we would do next](#known-limits-and-what-we-would-do-next)
-12. [Sources](#sources)
+9. [Try the promise flow](#try-the-promise-flow)
+10. [Tests](#tests)
+11. [What is real and what is not](#what-is-real-and-what-is-not)
+12. [Known limits and what we would do next](#known-limits-and-what-we-would-do-next)
+13. [Sources](#sources)
 
 ---
 
@@ -40,9 +41,21 @@ Those figures come from our default cost assumptions (listed further down) and a
 
 ## What it does
 
+Not everything below has a screen yet, so here is where each part lives.
+
+| Part | In the web app | Through the API |
+|---|---|---|
+| Route planning with weather, ETA, fuel and CO2 | Yes, map and side panels | `POST /trips/plan` |
+| Live voyage telemetry (simulation, optional real feed) | Yes, fleet dock | `/monitoring/telemetry/sessions` |
+| Gmail inbox import | Yes, Inbox button | `/inbox/status`, `/inbox/sync` |
+| Chat over the data | Yes | `POST /chat` |
+| Email to promise, delay prediction, speed advice, approval, outcomes, scoreboard | Not wired into the screens yet | Yes, see [Try the promise flow](#try-the-promise-flow) |
+| Eco, Budget and Fast comparison | Not wired into the screens yet | `POST /route-options` |
+| Safety monitoring and Pushover alerts | Runs in the background | Voyages are registered through `/monitoring/voyages` |
+
 ### Reads promises from email
 
-Paste an email into the panel, or connect a Gmail inbox. A local language model pulls out who is promising, which port, what kind of promise (berth, bunkers, ETA, pilot) and when. It only extracts text. Relative dates like "tomorrow" or "Tuesday" are resolved by ordinary code against the date the email was sent, so the same email always gives the same answer. Anything uncertain, such as a missing time, is flagged for review instead of guessed silently.
+Send an email's text to `POST /promises/extract` (the Swagger page at `/docs` is the easiest way), or connect a Gmail inbox from the Inbox button in the app. A local language model pulls out who is promising, which port, what kind of promise (berth, bunkers, ETA, pilot) and when. It only extracts text. Relative dates like "tomorrow" or "Tuesday" are resolved by ordinary code against the date the email was sent, so the same email always gives the same answer. Anything uncertain, such as a missing time, is flagged for review instead of guessed silently.
 
 The Gmail option reads a mailbox over IMAP, read-only, and never marks anything as read. New emails go through the same extractor, and an email that has already been imported is skipped.
 
@@ -54,7 +67,7 @@ Some agents have only a handful of past promises. For those, the prediction borr
 
 ### Recommends a speed
 
-Fuel burned per hour grows with the cube of speed, so per nautical mile it grows with the square. Racing to a berth that isn't ready is expensive, and so is waiting for it at anchor. The optimizer minimizes fuel cost plus waiting cost plus a penalty for arriving after the berth is gone. The answer is exact, not searched for: we solve it in closed form and test it against a brute-force sweep over thousands of speeds.
+Fuel burned per hour grows with the cube of speed, so per nautical mile it grows with the square. Racing to a berth that isn't ready is expensive, and so is waiting for it at anchor. The optimizer minimizes fuel cost plus waiting cost plus a penalty for arriving after the berth is gone. The answer is exact, not searched for: we solve it in closed form.
 
 If the vessel cannot make the berth even at full speed, the recommendation says so rather than quietly returning the maximum.
 
@@ -80,7 +93,13 @@ Carbon cost follows the EU ETS shipping rules as we understand them: 100% of emi
 
 ### Plans weather-aware trips
 
-A separate trip planner routes a voyage between ports, reads wind along the route from Open-Meteo, and turns it into a speed penalty for each segment. ETA, fuel and CO2 are then estimated with that penalty applied. Fuel is predicted by an XGBoost model trained on a voyages dataset (`backend/data/maritime_voyages.csv`, 1,440 rows; retrain with `backend/scripts/train_xgboost.py`). If the model files are missing, the service falls back to a physics baseline.
+A separate trip planner routes a voyage between ports, reads wind along the route from Open-Meteo, and turns it into a speed penalty for each segment. ETA, fuel and CO2 come from the same cube-law fuel model as everything else, with that penalty applied.
+
+Next to those figures the planner shows an XGBoost estimate as a benchmark (`backend/data/maritime_voyages.csv`, 1,440 rows; retrain with `backend/scripts/train_xgboost.py`). It never replaces the cube-law numbers: the model has no speed input, so it cannot react to the speed you choose or predict an ETA, the dataset does not document the unit of its target so it is reported in the dataset's own units, and it refuses to predict for distances outside its training range. Long routes such as Piraeus to Rotterdam therefore come back as "out of training range" rather than with a made-up number.
+
+### Shows a vessel moving along the plan
+
+After a route is planned, the app can start a live telemetry session. By default it is a simulation: a vessel advances along the planned route using the same fuel and wind physics, with a time scale you can change (by default one real second is one voyage hour) and controls for speed and a storm. The session lives in memory. If `TELEMETRY_FEED_URL` is set, the service tries a real position feed first and falls back to the simulation when the feed is unavailable. The fleet dock labels which of the two you are looking at.
 
 ### Watches voyages in progress
 
@@ -119,7 +138,7 @@ flowchart LR
     P --> C[Chat over the data]
 ```
 
-Four containers run under Docker Compose: the React frontend, the FastAPI backend, PostgreSQL, and Ollama serving the language model.
+Five services run under Docker Compose: the frontend (a production build served by nginx), the FastAPI backend, PostgreSQL, Ollama serving the language model, and a one-shot job that downloads the model.
 
 The pure calculations (fuel physics, speed optimization, carbon cost, delay statistics, geometry, safety rules) live in modules with no database or web dependencies, which is what makes them testable on their own.
 
@@ -168,7 +187,11 @@ Interactive docs are at `http://localhost:8000/docs` once the backend is up.
 | GET | `/monitoring/voyages`, `/monitoring/alerts` | Current voyages and alerts |
 | POST | `/monitoring/check` | Run one monitoring cycle now |
 | POST | `/monitoring/test-notification` | Test the Pushover setup |
+| POST | `/monitoring/telemetry/sessions` | Start a live telemetry session on a planned route |
+| GET, DELETE | `/monitoring/telemetry/sessions/{id}` | Read the current state, or end the session |
+| POST | `/monitoring/telemetry/sessions/{id}/control` | Change time scale, speed or storm, or restart |
 | GET | `/health` | Liveness |
+| GET | `/health/ready` | Whether the database and the language model are ready |
 
 ---
 
@@ -180,12 +203,12 @@ Interactive docs are at `http://localhost:8000/docs` once the backend is up.
 | Backend | Python 3.12, FastAPI, SQLAlchemy (async), asyncpg, Pydantic |
 | Database | PostgreSQL |
 | Language model | `qwen2.5:7b` via Ollama, run locally with schema-constrained JSON output |
-| Fuel ML | XGBoost with scikit-learn preprocessing |
+| Fuel benchmark | XGBoost with a scikit-learn pipeline (benchmark only) |
 | Routing and weather | `searoute`, Open-Meteo |
 | Mail | IMAP (Python standard library) |
 | Alerts | Pushover |
 | SQL safety | sqlglot |
-| Packaging | Docker Compose, one command to start everything |
+| Packaging | Docker Compose with health checks, one command to start everything. The frontend is built for production and served by nginx |
 
 ---
 
@@ -193,7 +216,7 @@ Interactive docs are at `http://localhost:8000/docs` once the backend is up.
 
 ### The data is synthetic where it matters
 
-The promise history (416 promises across 10 counterparties) is generated by a script with a fixed seed. Each counterparty was given its own behavior: one is reliable, one is chronically late at Rotterdam, one is erratic, one has only three records. The prediction finds those patterns, which shows the mechanism works. It says nothing about how accurate it would be on real agents. The same goes for the vessel list, the routes and the trips table.
+The promise history (416 promises across 10 counterparties) is generated by `backend/scripts/generate_seed_promises.py` with a fixed seed, so it is the same every time. Its timestamps are relative to the moment the database is created, which keeps the four pending promises in the future. Each counterparty was given its own behavior: one is reliable, one is chronically late at Rotterdam, one is erratic, one has only three records. The prediction finds those patterns, which shows the mechanism works. It says nothing about how accurate it would be on real agents. The same goes for the vessel list, the routes and the trips table.
 
 The fuel model's training file is the only dataset not generated by us. It sits in `backend/data`.
 
@@ -222,55 +245,82 @@ The money in the model is a single unit. Real allowance prices are in euros, so 
 
 ## Run it
 
-You need Docker. The first start downloads the language model, about 5 GB, so allow some time and a decent connection.
+You need Docker with Compose v2. The first start builds the images and downloads the language model (about 5 GB), so allow some time and a decent connection. On a small machine, put `OLLAMA_MODEL=qwen2.5:3b` in `.env` before the first start to use a smaller model.
 
 ```
 docker compose up --build
 ```
 
-Then:
-
 | What | Where |
 |---|---|
 | App | http://localhost:5173 |
 | API docs | http://localhost:8000/docs |
+| Readiness | http://localhost:8000/health/ready |
 
-The database is created and filled automatically on a fresh volume. If you change the files in `backend/init_db`, remove the database volume first, because those scripts only run on an empty database.
+Start-up order is enforced with health checks. The database must be healthy and the model server up before the API starts, and the app starts once the API answers. The model itself downloads in the background. Until it is there, the chat and the email extraction answer 503 with a message saying so, and `/health/ready` shows `llm_model_ready: false`. Everything else works in the meantime.
 
-Optional settings go in a `.env` file in the project root (see `.env.example`):
+Only ports 8000 (API) and 5173 (app) are published. The database and the model server are reachable only inside the Compose network, so a Postgres or Ollama already running on your machine does not collide with them. If 8000 or 5173 is taken, set `API_PORT` or `FRONTEND_PORT` in `.env`, and keep `VITE_API_URL` and `CORS_ORIGINS` consistent with the new ports.
+
+The database is created and filled on the first start from the scripts in `backend/init_db`, which only run against an empty database. To reset it, run `docker compose down`, find the volume with `docker volume ls` (the one ending in `_pgdata`) and remove it with `docker volume rm`. Do not use `docker compose down -v` unless you also want to download the model again, because it removes that volume too.
+
+Everything is optional. Without a `.env` file the defaults work. To change something, copy `.env.example` to `.env`:
 
 | Variable | Purpose |
 |---|---|
-| `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD` | Enables the inbox import. Use a dedicated mailbox, 2-Step Verification on, and an app password, never the normal password |
-| `GMAIL_FOLDER` | A Gmail label to read instead of the whole inbox |
-| `PUSHOVER_USER_KEY`, `PUSHOVER_APP_TOKEN` | Enables alert notifications. Empty means alerts are logged only |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Database login. The defaults are for a local demo on a private network, and the password must be URL-safe because it is placed in a connection URL |
+| `OLLAMA_MODEL` | Which model to download and use |
+| `API_PORT`, `FRONTEND_PORT`, `VITE_API_URL`, `CORS_ORIGINS` | Ports and addresses, if the defaults are taken |
+| `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD`, `GMAIL_FOLDER` | Enables the inbox import. Use a dedicated mailbox, 2-Step Verification on, and an app password, never the normal password |
+| `PUSHOVER_USER_KEY`, `PUSHOVER_APP_TOKEN` | Enables alert notifications. Empty means alerts are only logged |
+| `TELEMETRY_FEED_URL`, `TELEMETRY_FEED_API_KEY` | Optional real position feed for the live telemetry |
 
-To check a running system end to end:
+The read-only database user that the chat runs under (`ledger_ro`) has a fixed password set in `backend/init_db/01-schema.sql`. It can only read.
+
+For development, the second compose file runs the API with auto-reload on a bind mount and publishes the database on `127.0.0.1:5432`:
 
 ```
-docker compose exec api python smoke_test.py --write
-docker compose exec api python smoke_test.py --write --llm
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 ```
 
-The second form also exercises the chat and the email extraction, which need the model to be ready and can take a few minutes.
+For the frontend, `cd frontend && npm install && npm run dev` serves it with hot reload.
+
+To check that everything came up, run `docker compose ps`: `db`, `ollama`, `api` and `frontend` should be healthy (`ollama-init` exits once the model is downloaded). `http://localhost:8000/health/ready` reports `ready: true` when the database and the language model are both usable.
+
+---
+
+## Try the promise flow
+
+The promise forecast and approval steps are exposed through the API and not yet through screens. The quickest way to try them is the Swagger page at http://localhost:8000/docs. The model has to be ready (see `/health/ready`) for the first step.
+
+1. `POST /promises/extract` with an email whose date is a few days from today:
+
+   ```
+   {"email_text": "Subject: Berth Rotterdam\n\nDear Captain, the berth will be free on 28 November 2026 at 06:00.\n\nRegards,\nRotterdam Maritime Agency"}
+   ```
+
+   The response contains a `promise_id`, the extracted fields, and any review warnings.
+
+2. `POST /promises/{promise_id}/predict` gives the predicted real time, the P80, and how many past promises it rests on. Rotterdam Maritime Agency has a long history in the seed data, so this one rests on real samples.
+
+3. `POST /promises/{promise_id}/optimize` with
+   `{"vessel_id": 1, "route_id": 1, "current_speed_knots": 18, "distance_remaining_nm": 500}`
+   returns the recommended speed with the fuel and cost comparison, and a `recommendation_id`.
+
+4. `POST /recommendations/{recommendation_id}/approve` with `{"decided_by": "your name"}`.
+
+5. `POST /promises/{promise_id}/outcome` with `{"actual_time": "<an ISO time>"}`, then `GET /promises/scoreboard`.
+
+For Eco, Budget and Fast on a route, call `POST /route-options` with `{"vessel_id": 1, "distance_nm": 127}`.
 
 ---
 
 ## Tests
 
-The calculation modules have their own tests:
+The repository has tests for route geometry, weather speed factors, safety rules, telemetry, Pushover payloads and the XGBoost benchmark, in `backend/tests`. pytest is not part of the runtime image, so install it inside the running API container first:
 
 ```
-docker compose exec api pytest
+docker compose exec api sh -c "pip install -q pytest && python -m pytest"
 ```
-
-What they cover:
-
-- the speed optimizer, checked against a brute-force sweep on hundreds of random cases
-- the Eco, Budget and Fast options and the carbon cost, also checked against brute force
-- delay statistics, including the sparse-history blending
-- Gmail parsing and the inbox flow, run against a fake mail server
-- SQL safety rules, route geometry, weather speed factors, safety rules and Pushover payloads
 
 ---
 
@@ -280,9 +330,11 @@ We would rather say it than have a judge find it.
 
 - The promise history, vessel list, routes and trips are generated data, as described above.
 - The login screen is a stand-in. Any password is accepted and nothing is stored beyond the browser.
+- The web app does not yet expose the promise forecast, speed advice and approval flow, or the Eco, Budget and Fast comparison. They work through the API.
 - Prediction quality on real counterparties is unknown. We have not measured it, because we have no real promise history.
 - The EU ETS figures follow the rules as we read them, but we did not apply every exemption. In particular, some routes to small islands may be exempt, and we did not check whether Piraeus to Santorini is one of them.
 - The cost model uses a first-order fuel law. It ignores cargo, hull fouling, currents and engine behavior at low load.
+- The XGBoost figure is a benchmark with undocumented units and no speed input. It is shown next to the cube-law numbers and never mixed with them.
 
 ---
 
@@ -293,7 +345,7 @@ We would rather say it than have a judge find it.
 - Optimize against both the median and the P80 arrival time, so the advice can say "arrive safely with 80% confidence".
 - Understand non-English emails and dates. The date parser currently handles English only, and all times are treated as UTC.
 - Normalize port and agent names. "Rotterdam" and "rotterdam" are currently different records.
-- Show every imported promise in a persistent list, with predict and approve buttons on each.
+- Bring the promise flow into the web app: a persistent list of imported promises, with predict, recommend and approve buttons on each.
 - Real authentication and roles, so that only an authorized person can approve.
 
 ---
@@ -303,4 +355,4 @@ We would rather say it than have a judge find it.
 - Open-Meteo for wind data
 - OpenStreetMap contributors for map tiles
 - Port, seaport and bunker-price reference data as credited in `backend/seed.py` (Upply Global Seaport Open Data, IMF PortWatch, USDA Agricultural Transportation Open Data Platform)
-- The voyages dataset in `backend/data/maritime_voyages.csv` 
+- The voyages dataset in `backend/data/maritime_voyages.csv` `[add source and licence]`
