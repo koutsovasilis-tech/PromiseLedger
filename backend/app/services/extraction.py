@@ -29,10 +29,20 @@ class ExtractionResult:
     reasons: list[str]  # λόγοι που χρειάζεται ανθρώπινος έλεγχος
 
 
+_AMPM = re.compile(r"(\d{1,2})(?:[:.]?(\d{2}))?\s*([ap])\.?m\b", re.IGNORECASE)
+_H24 = re.compile(r"(\d{1,2})[:.]?(\d{2})")
+
+
 def _parse_time(time_text: str | None) -> time | None:
     if not time_text:
         return None
-    m = re.search(r"(\d{1,2})[:.]?(\d{2})", time_text)
+    m = _AMPM.search(time_text)
+    if m:  # 12ωρο ρολόι: "2:30 pm", "11 AM", "8.30 p.m."
+        h, mi = int(m.group(1)), int(m.group(2) or 0)
+        if not (1 <= h <= 12 and mi < 60):
+            return None
+        return time(h % 12 + (12 if m.group(3).lower() == "p" else 0), mi)
+    m = _H24.search(time_text)
     if not m:
         return None
     h, mi = int(m.group(1)), int(m.group(2))
