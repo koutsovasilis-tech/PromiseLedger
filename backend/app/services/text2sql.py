@@ -1,3 +1,4 @@
+import json
 import logging
 
 import sqlglot
@@ -34,6 +35,7 @@ Rules:
 - String values and LIKE patterns MUST be in single quotes, e.g. ILIKE '%pilot%'.
 - promise_type and type columns hold exact lowercase values: compare with = 'pilot', not ILIKE.
 - Port names in the database are in English (Rotterdam, Piraeus, Singapore, Antwerp...). Translate port names from the question to English.
+- Compute totals, averages, medians and percentiles in SQL, never leave them to the reader. Median or P80: percentile_cont(0.5) or percentile_cont(0.8) WITHIN GROUP (ORDER BY delay_hours). Time windows: now(), current_date and interval '7 days'.
 Examples:
 Q: Ποια πλοία έχουν μέγιστη ταχύτητα πάνω από 20 κόμβους;
 {{"sql": "SELECT vessel_name, max_speed_knots FROM vessels WHERE max_speed_knots > 20 ORDER BY max_speed_knots DESC"}}
@@ -41,7 +43,13 @@ Q: Ποιος agent καθυστερεί συχνότερα στη Ροττερ�
 {{"sql": "SELECT counterparty, count(*) AS late_promises, round(avg(delay_hours)::numeric, 2) AS avg_delay_hours FROM promise_history WHERE port ILIKE 'Rotterdam' AND counterparty_type = 'agent' AND delay_hours > 0.25 GROUP BY counterparty ORDER BY late_promises DESC"}}
 Q: Ποιες υποσχέσεις τύπου pilot υπάρχουν;
 {{"sql": "SELECT promise_id, port, promised_time, actual_time FROM promises WHERE promise_type = 'pilot' ORDER BY promised_time DESC"}}
+Q: What is the median delay in hours at Rotterdam?
+{{"sql": "SELECT round((percentile_cont(0.5) WITHIN GROUP (ORDER BY delay_hours))::numeric, 2) AS median_delay_hours FROM promise_history WHERE port ILIKE 'Rotterdam'"}}
+Q: How many pending promises are due in the next 14 days?
+{{"sql": "SELECT count(*) AS due_promises FROM promises WHERE actual_time IS NULL AND promised_time BETWEEN now() AND now() + interval '14 days'"}}
 Return JSON: {{"sql": "..."}}"""
+
+ANSWER_ROW_LIMIT = 50
 
 SQL_SCHEMA = {"type": "object", "properties": {"sql": {"type": "string"}}, "required": ["sql"]}
 
@@ -49,6 +57,8 @@ ANSWER_SYSTEM = """You summarize SQL query results to answer the user's question
 - The provided JSON rows are ALREADY filtered by the database to match the user's question.
 - If the rows list is NOT empty, you MUST present the data from the rows clearly. NEVER say there is no data when rows are present.
 - Only say there are no results if the rows list is completely empty ([]).
+- Use ONLY numbers that appear in the rows or in "Total rows". Never add up, average or estimate values yourself.
+- If "Total rows" is larger than "Rows shown", say that only the first rows are shown and give the total. If the result was capped, say the real total may be higher.
 - ALWAYS reply in the exact same language as the user's Question (e.g., if the question is in Greek, reply ONLY in Greek)."""
 
 
@@ -96,12 +106,21 @@ def quote_bare_like_patterns(sql: str) -> str:
 
 # Ρητή allowlist συναρτήσεων. ΚΑΘΕ κόμβος exp.Func (typed ή Anonymous) πρέπει να ανήκει εδώ, αλλιώς απορρίπτεται.
 # Cast/Case είναι σύνταξη (x::numeric, CASE WHEN), όχι κλήσεις συναρτήσεων βάσης.
-_ALLOWED_FUNC_NAMES = {"count", "sum", "avg", "min", "max", "coalesce", "round", "date_trunc", "extract",
-                       "lower", "upper", "nullif", "abs"}
+_ALLOWED_FUNC_NAMES = {
+    "count", "sum", "avg", "min", "max", "coalesce", "round", "date_trunc", "extract", "lower", "upper", "nullif", "abs",
+    "now", "current_date", "current_time", "current_timestamp", "date_part",
+    "greatest", "least", "ceil", "ceiling", "floor", "length", "char_length", "concat", "trim", "substring", "to_char",
+    "stddev", "stddev_pop", "stddev_samp", "variance", "var_pop", "var_samp",
+    "percentile_cont", "percentile_disc", "string_agg", "group_concat", "array_agg",
+    "row_number", "rank", "dense_rank", "lag", "lead",
+}
 _ALLOWED_FUNC_CLASSES = tuple(
     getattr(exp, n) for n in (
         "Count", "Sum", "Avg", "Min", "Max", "Coalesce", "Round", "DateTrunc", "TimestampTrunc", "Extract",
         "Lower", "Upper", "Nullif", "Abs", "Cast", "Case",
+        "CurrentDate", "CurrentTime", "CurrentTimestamp", "Greatest", "Least", "Ceil", "Floor", "Length", "Concat",
+        "Trim", "Substring", "ToChar", "Stddev", "StddevPop", "StddevSamp", "Variance", "VariancePop",
+        "PercentileCont", "PercentileDisc", "GroupConcat", "ArrayAgg", "RowNumber", "Rank", "DenseRank", "Lag", "Lead",
     ) if hasattr(exp, n)
 )
 # Defense in depth: ονόματα που απορρίπτονται ανεξάρτητα από το πώς τα αναγνωρίζει ο parser.
@@ -112,6 +131,11 @@ _BLOCKED_NODE_CLASSES = tuple(
     getattr(exp, n) for n in ("Lateral", "Unnest", "GenerateSeries", "Command", "Into", "Values")
     if hasattr(exp, n)
 )
+
+
+def _function_allowed(label: str, anonymous: bool, allowed_class: bool) -> bool:
+    # Αποδεκτή αν το όνομά της είναι στη λίστα, ή (για συναρτήσεις που ο parser γνωρίζει) αν ανήκει σε επιτρεπτή κλάση.
+    return label in _ALLOWED_FUNC_NAMES or (not anonymous and allowed_class)
 
 
 def _func_label(fn: exp.Expression) -> str:
@@ -153,11 +177,7 @@ def validate_sql(sql: str) -> str:
             label = _func_label(node)
             if label.startswith(_BLOCKED_NAME_PREFIXES):
                 raise UnsafeSQL(f"Συνάρτηση δεν επιτρέπεται: {label}")
-            if isinstance(node, exp.Anonymous):
-                # Άγνωστη στον parser συνάρτηση: επιτρέπεται μόνο αν το όνομά της είναι στην allowlist.
-                if label not in _ALLOWED_FUNC_NAMES:
-                    raise UnsafeSQL(f"Συνάρτηση εκτός allowlist: {label}")
-            elif not isinstance(node, _ALLOWED_FUNC_CLASSES):
+            if not _function_allowed(label, isinstance(node, exp.Anonymous), isinstance(node, _ALLOWED_FUNC_CLASSES)):
                 raise UnsafeSQL(f"Συνάρτηση εκτός allowlist: {label}")
 
     inner = tree.sql(dialect="postgres")
@@ -204,5 +224,9 @@ async def answer_question(question: str) -> dict:
         return {"answer": f"Δεν κατάφερα να φτιάξω ασφαλές ερώτημα ({last_error}). Δοκίμασε να το διατυπώσεις αλλιώς.",
                 "sql": last_sql, "rows": [], "row_count": 0}
 
-    answer = await chat_text(ANSWER_SYSTEM, f"Question: {question}\nRows (JSON): {rows[:50]}")
+    shown = rows[:ANSWER_ROW_LIMIT]
+    capped = len(rows) >= settings.sql_row_limit
+    prompt = (f"Question: {question}\nTotal rows: {len(rows)}" + (" (result capped, the real total may be higher)" if capped else "")
+              + f"\nRows shown: {len(shown)}\nRows (JSON): {json.dumps(shown, ensure_ascii=False, default=str)}")
+    answer = await chat_text(ANSWER_SYSTEM, prompt)
     return {"answer": answer, "sql": safe_sql, "rows": rows, "row_count": len(rows)}
