@@ -45,7 +45,7 @@ CREATE TABLE payment_plans(
 
 -- Δημιουργία Read-Only Χρήστη για το LLM
 CREATE USER ledger_ro WITH PASSWORD 'ledger_ro';
-GRANT CONNECT ON DATABASE maritime_db TO ledger_ro;
+DO $$ BEGIN EXECUTE format('GRANT CONNECT ON DATABASE %I TO ledger_ro', current_database()); END $$;
 GRANT USAGE ON SCHEMA public TO ledger_ro;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO ledger_ro;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO ledger_ro;
