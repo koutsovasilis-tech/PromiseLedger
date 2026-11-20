@@ -7,9 +7,9 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.routers import (
-    inbox,
     chat,
     extract,
+    inbox,
     monitoring,
     promises,
     recommendations,
@@ -19,12 +19,18 @@ from app.routers import (
     vessels,
 )
 from app.services import monitoring_service
+from app.services.ml_prediction_service import get_ml_prediction_service
 
 log = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    ml = await asyncio.to_thread(get_ml_prediction_service)
+    if ml.active:
+        log.info("ML fuel benchmark: ACTIVE %s", ml.metadata())
+    else:
+        log.warning("ML fuel benchmark: INACTIVE (%s)", ml.fallback_reason)
     try:
         await monitoring_service.ensure_schema()
     except Exception:
@@ -64,4 +70,4 @@ async def read_root():
 
 @app.get("/health")
 async def health():
-    return {"status": "ok"}
+    return {"status": "ok", "ml_fuel_benchmark": get_ml_prediction_service().metadata()}

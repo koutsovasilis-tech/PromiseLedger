@@ -18,6 +18,10 @@
     "engine_efficiency"
   ],
   "target_column": "fuel_consumption",
+  "distance_column": "distance",
+  "distance_min": 20.08,
+  "distance_max": 498.18,
+  "target_unit": "dataset_fuel_units",
   "dropped_columns": [
     "ship_id",
     "route_id",

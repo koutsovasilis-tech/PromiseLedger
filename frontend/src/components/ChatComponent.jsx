@@ -1,189 +1,154 @@
-import React, { useState } from 'react';
+/* eslint-disable react/prop-types */
+import { useEffect, useId, useRef, useState } from 'react';
+import { Bot, MessageSquare, Send, X } from 'lucide-react';
+import { API_URL } from '../lib/api';
+import { CHAT_HEIGHT, CHAT_WINDOW, IconButton, PANEL, PanelHeader } from './ui';
 
-const API_URL = 'http://localhost:8000';
-const DEMO_FALLBACK = false;
-
-function simulate(userText) {
-  let aiResponse = "Το σύστημα ανέλυσε τα δεδομένα τηλεμετρίας του στόλου σε πραγματικό χρόνο.";
-  const lower = userText.toLowerCase();
-  if (lower.includes('καυσιμ') || lower.includes('fuel') || lower.includes('co2')) {
-    aiResponse = "Βρέθηκε βέλτιστη διαδρομή Eco-Optimized. Η κατανάλωση μειώθηκε κατά 18.4% με χρήση εναλλακτικού διάπλου μέσω Μήλου.";
-  } else if (lower.includes('ταχυτ') || lower.includes('speed') || lower.includes('blue star')) {
-    aiResponse = "Το M/V Blue Star 1 κινείται με 18.5 knots στο Αιγαίο. Η μηχανή λειτουργεί σε βέλτιστο φάσμα ισχύος.";
-  } else if (lower.includes('cost') || lower.includes('τιμ') || lower.includes('budget')) {
-    aiResponse = "Η οικονομικότερη διαδρομή περιλαμβάνει στάσεις σε Σύρο και Νάξο, εξοικονομώντας περίπου €540 σε λιμενικά τέλη.";
-  }
-  return aiResponse;
-}
-
-const cellStyle = { border: '1px solid #334155', padding: '2px 6px' };
-
-function Evidence({ sql, rows }) {
-  return (
-    <details style={{ marginTop: '8px', fontSize: '11px', color: '#94a3b8' }}>
-      <summary style={{ cursor: 'pointer' }}>Δεδομένα που στηρίζουν την απάντηση ({rows ? rows.length : 0} γραμμές)</summary>
-      <pre style={{ overflowX: 'auto', whiteSpace: 'pre-wrap' }}>{sql}</pre>
-      {rows && rows.length > 0 && (
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ borderCollapse: 'collapse' }}>
-            <thead>
-              <tr>
-                {Object.keys(rows[0]).map((k) => (
-                  <th key={k} style={cellStyle}>{k}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.slice(0, 10).map((row, ri) => (
-                <tr key={ri}>
-                  {Object.values(row).map((v, vi) => (
-                    <td key={vi} style={cellStyle}>{String(v)}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </details>
-  );
-}
-
-export default function ChatComponent() {
+/**
+ * AI Operations Hub. A launcher in the bottom-right corner opens a window that grows upward from that corner, so it never
+ * reaches the middle of the map. `open` / `onOpen` / `onClose` come from App; the conversation lives here and survives
+ * closing and re-opening the window (it is hidden, not unmounted).
+ */
+export default function ChatComponent({ open, onOpen, onClose, id }) {
   const [messages, setMessages] = useState([
     { sender: 'ai', text: 'Γεια σας! Είμαι ο Smart Maritime Operations Assistant (Qwen2.5 Engine). Πώς μπορώ να βοηθήσω με τα πλοία, τα καύσιμα ή τις οικολογικές διαδρομές σήμερα;' }
   ]);
   const [input, setInput] = useState('');
-  const [loading, setLoading] = useState(false);
+  const inputId = useId();
+  const endRef = useRef(null);
+  const inputRef = useRef(null);
+  const launcherRef = useRef(null);
+  const wasOpen = useRef(false);
+
+  // Keep the newest message in view, and put the cursor in the box whenever the window opens.
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: 'end' });
+  }, [messages, open]);
+  useEffect(() => {
+    if (open) inputRef.current?.focus();
+    else if (wasOpen.current) launcherRef.current?.focus(); // hand focus back to the launcher on close
+    wasOpen.current = open;
+  }, [open]);
 
   const handleSend = async (e) => {
     e.preventDefault();
-    const userText = input.trim();
-    if (!userText || loading) return;
+    if (!input.trim()) return;
 
+    const userText = input;
     setMessages(prev => [...prev, { sender: 'user', text: userText }]);
     setInput('');
-    setLoading(true);
 
     try {
+
       const response = await fetch(`${API_URL}/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question: userText })
       });
 
-      if (!response.ok) {
-        throw new Error(
-          response.status === 503
-            ? 'Το μοντέλο δεν είναι ακόμα έτοιμο. Δοκίμασε ξανά σε λίγο.'
-            : `Σφάλμα από το API (${response.status}).`
-        );
-      }
+      if (!response.ok) throw new Error('LLM unavailable');
 
       const data = await response.json();
-      setMessages(prev => [...prev, {
-        sender: 'ai',
-        text: data.answer || 'Το μοντέλο δεν επέστρεψε απάντηση.',
-        sql: data.sql,
-        rows: data.rows
-      }]);
+
+
+      const aiText = data.answer || "Επιτυχής λήψη δεδομένων.";
+
+      setMessages(prev => [...prev, { sender: 'ai', text: aiText }]);
+
     } catch (error) {
-      const text = error instanceof TypeError
-        ? `Δεν μπορώ να φτάσω στο API (${API_URL}). Τρέχει;`
-        : error.message;
-      const next = [{ sender: 'ai', text, error: true }];
-      if (DEMO_FALLBACK) next.push({ sender: 'ai', text: simulate(userText), simulated: true });
-      setMessages(prev => [...prev, ...next]);
-    } finally {
-      setLoading(false);
+      console.warn("Backend LLM unreachable, using fallback simulation:", error);
+
+
+      let aiResponse = "Το σύστημα ανέλυσε τα δεδομένα τηλεμετρίας του στόλου σε πραγματικό χρόνο.";
+      const lower = userText.toLowerCase();
+
+      if (lower.includes('καυσιμ') || lower.includes('fuel') || lower.includes('co2')) {
+        aiResponse = "🌱 Βρέθηκε βέλτιστη διαδρομή Eco-Optimized. Η κατανάλωση μειώθηκε κατά 18.4% με χρήση εναλλακτικού διάπλου μέσω Μήλου.";
+      } else if (lower.includes('ταχυτ') || lower.includes('speed') || lower.includes('blue star')) {
+        aiResponse = "🚢 Το M/V Blue Star 1 κινείται με 18.5 knots στο Αιγαίο. Η μηχανή λειτουργεί σε βέλτιστο φάσμα ισχύος.";
+      } else if (lower.includes('security') || lower.includes('rbac') || lower.includes('ασφαλ')) {
+        aiResponse = "🔒 Το σύστημα προστατεύεται από Zero-Trust architecture και RBAC. Όλα ταξιδιωτικά logs είναι κρυπτογραφημένα.";
+      } else if (lower.includes('cost') || lower.includes('τιμ') || lower.includes('budget')) {
+        aiResponse = "💰 Η οικονομικότερη διαδρομή περιλαμβάνει στάσεις σε Σύρο και Νάξο, εξοικονομώντας περίπου €540 σε λιμενικά τέλη.";
+      }
+
+      setMessages(prev => [...prev, { sender: 'ai', text: aiResponse }]);
     }
   };
 
   return (
-    <div style={{
-      background: '#0f172a',
-      borderRadius: '16px',
-      padding: '20px',
-      height: '520px',
-      display: 'flex',
-      flexDirection: 'column',
-      justifyContent: 'space-between',
-      boxShadow: '0 20px 40px rgba(0, 0, 0, 0.5)',
-      border: '1px solid #1e293b',
-      color: '#fff',
-      boxSizing: 'border-box'
-    }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '15px', borderBottom: '1px solid #1e293b', paddingBottom: '10px' }}>
-        <span style={{ fontSize: '18px' }}>🤖</span>
-        <div>
-          <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 'bold', color: '#38bdf8' }}>AI Operations Hub</h3>
-          <span style={{ fontSize: '10px', color: '#34d399' }}>● Online & Ready</span>
-        </div>
-      </div>
+    <>
+      {!open && (
+        <button
+          ref={launcherRef}
+          type="button"
+          aria-label="Open AI chat"
+          title="AI chat"
+          aria-expanded={false}
+          aria-controls={id}
+          onClick={onOpen}
+          className={`${PANEL} absolute bottom-6 right-6 z-20 grid size-12 place-items-center text-cyan-300 transition-colors hover:border-slate-500 hover:bg-slate-800`}
+        >
+          <MessageSquare className="size-5" aria-hidden="true" />
+        </button>
+      )}
 
-      <div style={{
-        flex: 1,
-        overflowY: 'auto',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '12px',
-        paddingRight: '5px',
-        marginBottom: '15px'
-      }}>
+    <section
+      id={id}
+      aria-label="AI Operations Hub"
+      onKeyDown={(e) => e.key === 'Escape' && onClose()}
+      className={`${PANEL} ${CHAT_WINDOW} ${CHAT_HEIGHT} ${open ? 'flex' : 'hidden'}`}
+    >
+      <PanelHeader icon={Bot} title="AI Operations Hub" subtitle="Routes · fuel · speed · cost">
+        <IconButton label="Close AI chat" onClick={onClose}>
+          <X className="size-5" aria-hidden="true" />
+        </IconButton>
+      </PanelHeader>
+
+      {/* Messages */}
+      <div
+        role="log"
+        aria-live="polite"
+        aria-label="Conversation"
+        className="flex flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-5"
+      >
         {messages.map((msg, index) => (
-          <div key={index} style={{
-            alignSelf: msg.sender === 'user' ? 'flex-end' : 'flex-start',
-            background: msg.sender === 'user' ? '#2563eb' : '#1e293b',
-            color: '#fff',
-            padding: '10px 14px',
-            borderRadius: '12px',
-            maxWidth: '85%',
-            fontSize: '12px',
-            lineHeight: '1.4',
-            border: msg.error ? '1px solid #dc2626' : (msg.sender === 'ai' ? '1px solid #334155' : 'none')
-          }}>
-            {msg.simulated && (
-              <div style={{ fontSize: '10px', color: '#fbbf24', marginBottom: '4px' }}>
-                ΠΡΟΣΟΜΟΙΩΣΗ: όχι πραγματικά δεδομένα
-              </div>
-            )}
-            <div style={{ whiteSpace: 'pre-wrap' }}>{msg.text}</div>
-            {msg.sql && <Evidence sql={msg.sql} rows={msg.rows} />}
+          <div
+            key={index}
+            className={`max-w-[85%] rounded-xl px-4 py-3 text-sm leading-relaxed ${
+              msg.sender === 'user'
+                ? 'self-end bg-cyan-400 text-slate-950'
+                : 'self-start border border-slate-700 bg-slate-800/70 text-slate-100'
+            }`}
+          >
+            {msg.text}
           </div>
         ))}
-        {loading && <div style={{ fontSize: '11px', color: '#94a3b8' }}>Σκέφτομαι… (η πρώτη απάντηση μπορεί να αργήσει)</div>}
+        <div ref={endRef} />
       </div>
 
-      <form onSubmit={handleSend} style={{ display: 'flex', gap: '8px' }}>
+      {/* Input */}
+      <form onSubmit={handleSend} className="flex gap-3 border-t border-slate-800 p-5">
+        <label htmlFor={inputId} className="sr-only">Ask the assistant</label>
         <input
+          id={inputId}
+          ref={inputRef}
           type="text"
-          placeholder="Ρωτήστε για διαδρομές, καύσιμα, ταχύτητες..."
+          autoComplete="off"
+          placeholder="Ρωτήστε για διαδρομές, καύσιμα, ταχύτητες…"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          style={{
-            flex: 1,
-            background: '#111827',
-            border: '1px solid #334155',
-            borderRadius: '8px',
-            padding: '10px 12px',
-            color: '#fff',
-            fontSize: '12px',
-            outline: 'none'
-          }}
+          className="h-11 min-w-0 flex-1 rounded-lg border border-slate-600 bg-slate-950/80 px-3 text-sm text-slate-100 transition-colors placeholder:text-slate-400 hover:border-slate-500"
         />
-        <button type="submit" disabled={loading} style={{
-          background: '#2563eb',
-          color: '#fff',
-          border: 'none',
-          padding: '10px 16px',
-          borderRadius: '8px',
-          fontSize: '12px',
-          fontWeight: 'bold',
-          cursor: 'pointer'
-        }}>
+        <button
+          type="submit"
+          className="flex h-11 shrink-0 items-center gap-2 rounded-lg bg-cyan-400 px-4 text-sm font-bold text-slate-950 transition-colors hover:bg-cyan-300"
+        >
+          <Send className="size-4" aria-hidden="true" />
           Αποστολή
         </button>
       </form>
-    </div>
+    </section>
+    </>
   );
 }

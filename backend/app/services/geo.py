@@ -10,6 +10,14 @@ def haversine_nm(a: list[float], b: list[float]) -> float:
     return 2 * EARTH_RADIUS_NM * math.asin(min(1.0, math.sqrt(h)))
 
 
+def bearing_deg(a: list[float], b: list[float]) -> float:
+    """Initial great-circle bearing from `a` to `b`, degrees clockwise from true north (0..360)."""
+    lon1, lat1, lon2, lat2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    y = math.sin(lon2 - lon1) * math.cos(lat2)
+    x = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(lon2 - lon1)
+    return (math.degrees(math.atan2(y, x)) + 360.0) % 360.0
+
+
 def cumulative_nm(coords: list[list[float]]) -> list[float]:
     """Distance from the start of the polyline to each vertex."""
     cum = [0.0]

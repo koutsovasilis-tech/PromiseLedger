@@ -1,10 +1,102 @@
-import React, { useState, useEffect } from 'react';
-import MapComponent from './components/MapComponent';
-import ChatComponent from './components/ChatComponent';
-import SupplierCatalog from './components/SupplierCatalog';
-import UpgradeModal from './components/UpgradeModal';
+/* eslint-disable react/prop-types */
+import { useEffect, useState } from 'react';
+import { Anchor, LogOut, PanelLeftOpen, PanelRightOpen } from 'lucide-react';
 import LoginModal from './components/LoginModal';
-import PromisePanel from './components/PromisePanel';
+import RouteControlPanel from './components/RouteControlPanel';
+import MaritimeMap from './components/MaritimeMap';
+import VoyageResultsPanel from './components/VoyageResultsPanel';
+import FleetTelemetryDock from './components/FleetTelemetryDock';
+import ChatComponent from './components/ChatComponent';
+import { IconButton } from './components/ui';
+import { useRoutePlanner } from './hooks/useRoutePlanner';
+import { useLiveTelemetry } from './hooks/useLiveTelemetry';
+
+const dummyLogins = [
+  { email: 'bluestar@maritime.gr', pass: '1234', company: 'Blue Star Ferries', plan: 'Free Plan' },
+  { email: 'lng.athena@energy.com', pass: '1234', company: 'LNG Athena Corp', plan: 'Enterprise Premium ($499/mo)' },
+  { email: 'zeus.bulk@shipping.gr', pass: '1234', company: 'Zeus Bulk Carriers', plan: 'Free Plan' },
+];
+
+function CommandCenter({ user, onLogout }) {
+  const planner = useRoutePlanner();
+  const live = useLiveTelemetry(planner.plan, planner.profile);
+  const [leftOpen, setLeftOpen] = useState(true);
+  // Below lg the two panels cannot sit side by side, so start with only the control panel and let each open the other shut.
+  const isWide = () => typeof window === 'undefined' || window.innerWidth >= 1024;
+  const [rightOpen, setRightOpen] = useState(isWide);
+  // AI chat lives in the bottom-right corner; the dock and the voyage panel make room while it is open.
+  const [chatOpen, setChatOpen] = useState(false);
+  const showLeft = () => {
+    setLeftOpen(true);
+    if (!isWide()) setRightOpen(false);
+  };
+  const showRight = () => {
+    setRightOpen(true);
+    if (!isWide()) setLeftOpen(false);
+  };
+
+  return (
+    <div className="relative h-dvh w-screen overflow-hidden bg-slate-950 font-sans text-slate-100 tabular-nums">
+      <MaritimeMap
+        plan={planner.plan}
+        baseline={planner.baseline}
+        planner={planner}
+        vessel={live.vessel}
+        live={live}
+        panelsOpen={{ left: leftOpen, right: rightOpen }}
+      />
+
+      {/* Left: control panel (kept mounted so form state and accordion survive collapsing) */}
+      <div className={leftOpen ? 'contents' : 'hidden'}>
+        <RouteControlPanel planner={planner} onCollapse={() => setLeftOpen(false)} />
+      </div>
+      {!leftOpen && (
+        <IconButton label="Show control panel" onClick={showLeft} className="absolute left-6 top-6 z-10">
+          <PanelLeftOpen className="size-5" aria-hidden="true" />
+        </IconButton>
+      )}
+
+      {/* Right: results */}
+      <div className={rightOpen ? 'contents' : 'hidden'}>
+        <VoyageResultsPanel planner={planner} onCollapse={() => setRightOpen(false)} chatOpen={chatOpen} />
+      </div>
+      {!rightOpen && (
+        <IconButton label="Show voyage metrics" onClick={showRight} className="absolute right-6 top-6 z-10">
+          <PanelRightOpen className="size-5" aria-hidden="true" />
+        </IconButton>
+      )}
+
+      {/* Top-centre identity chip */}
+      <header className="absolute left-1/2 top-6 z-10 hidden -translate-x-1/2 items-center gap-4 rounded-xl border border-slate-800 bg-slate-900/90 py-2 pl-5 pr-2 shadow-2xl shadow-black/50 backdrop-blur-md md:flex">
+        <Anchor className="size-4 text-cyan-300" aria-hidden="true" />
+        <div className="leading-tight">
+          <h1 className="text-sm font-semibold text-slate-50">Smart Maritime Operations</h1>
+          <p className="max-w-48 truncate text-xs text-slate-400">{user.company}</p>
+        </div>
+        <button
+          type="button"
+          onClick={onLogout}
+          className="flex h-11 items-center gap-2 rounded-lg border border-slate-700 px-3 text-xs font-medium text-slate-200 transition-colors hover:border-slate-500 hover:bg-slate-800"
+        >
+          <LogOut className="size-4" aria-hidden="true" />
+          Log out
+        </button>
+      </header>
+
+      {/* Bottom-right: AI chat (launcher, then a window growing upward from the corner) */}
+      <ChatComponent id="chat-window" open={chatOpen} onOpen={() => setChatOpen(true)} onClose={() => setChatOpen(false)} />
+
+      {/* Telemetry dock, centred between the side gutters (clear of the chat launcher, and of the open chat from lg up) */}
+      <div
+        className={`pointer-events-none absolute bottom-6 left-[5.5rem] right-[5.5rem] z-10 flex justify-center ${
+          chatOpen ? 'lg:left-6 lg:right-[27rem]' : ''
+        }`}
+      >
+        <FleetTelemetryDock vessel={live.vessel} live={live} />
+      </div>
+    </div>
+  );
+}
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -12,50 +104,44 @@ export default function App() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [companyName, setCompanyName] = useState('');
-  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
 
   useEffect(() => {
-    const savedUser = localStorage.getItem('maritime_user');
-    if (savedUser) {
-      setUser(JSON.parse(savedUser));
+    try {
+      const saved = localStorage.getItem('maritime_user');
+      if (saved) setUser(JSON.parse(saved));
+    } catch {
+      /* storage unavailable or corrupted: fall back to the login screen */
     }
   }, []);
 
-  const dummyLogins = [
-    { email: 'bluestar@maritime.gr', pass: '1234', company: 'Blue Star Ferries', plan: 'Free Plan' },
-    { email: 'lng.athena@energy.com', pass: '1234', company: 'LNG Athena Corp', plan: 'Enterprise Premium ($499/mo)' },
-    { email: 'zeus.bulk@shipping.gr', pass: '1234', company: 'Zeus Bulk Carriers', plan: 'Free Plan' }
-  ];
-
   const handleLogin = (e) => {
     e.preventDefault();
-    const foundDummy = dummyLogins.find(d => d.email === email);
-    const loggedUserData = {
-      email: email,
-      company: foundDummy ? foundDummy.company : (companyName || 'Independent Fleet'),
-      plan: foundDummy ? foundDummy.plan : 'Free Plan'
+    const known = dummyLogins.find((d) => d.email === email);
+    const next = {
+      email,
+      company: known ? known.company : companyName || 'Independent Fleet',
+      plan: known ? known.plan : 'Free Plan',
     };
-    setUser(loggedUserData);
-    localStorage.setItem('maritime_user', JSON.stringify(loggedUserData));
+    setUser(next);
+    try {
+      localStorage.setItem('maritime_user', JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
   };
 
   const handleLogout = () => {
     setUser(null);
-    localStorage.removeItem('maritime_user');
+    try {
+      localStorage.removeItem('maritime_user');
+    } catch {
+      /* ignore */
+    }
   };
 
-  const confirmUpgrade = () => {
-    const updatedUser = { ...user, plan: 'Enterprise Premium ($499/mo)' };
-    setUser(updatedUser);
-    localStorage.setItem('maritime_user', JSON.stringify(updatedUser));
-    setShowUpgradeModal(false);
-    alert('Συγχαρητήρια! Ο λογαριασμός σας αναβαθμίστηκε επιτυχώς σε Enterprise Premium.');
-  };
-
-  // Αν δεν έχει κάνει login, δείχνει το component LoginModal
   if (!user) {
     return (
-      <LoginModal 
+      <LoginModal
         email={email} setEmail={setEmail}
         password={password} setPassword={setPassword}
         companyName={companyName} setCompanyName={setCompanyName}
@@ -65,74 +151,5 @@ export default function App() {
     );
   }
 
-  // Κεντρικό Dashboard
-  return (
-    <div style={{ fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif', background: '#090d16', minHeight: '100vh', width: '100vw', padding: '25px 30px', color: '#f8fafc', position: 'relative', boxSizing: 'border-box' }}>
-      
-      {/* Modal Αναβάθμισης Premium */}
-      <UpgradeModal 
-        isOpen={showUpgradeModal} 
-        onClose={() => setShowUpgradeModal(false)} 
-        companyName={user.company} 
-        onConfirm={confirmUpgrade} 
-      />
-
-      <div style={{ width: '100%', margin: '0 auto', boxSizing: 'border-box' }}>
-        
-        {/* Header */}
-        <header style={{ marginBottom: '25px', background: '#111827', padding: '20px 30px', borderRadius: '16px', boxShadow: '0 10px 30px rgba(0, 0, 0, 0.5)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', border: '1px solid #1f2937', flexWrap: 'wrap', gap: '15px', boxSizing: 'border-box' }}>
-          <div>
-            <h1 style={{ color: '#ffffff', margin: 0, fontSize: '22px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <span>🚢</span> Smart Maritime Operations Assistant
-            </h1>
-            <p style={{ color: '#9ca3af', margin: '6px 0 0 0', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <span>Logged in as: <b style={{ color: '#38bdf8' }}>{user.company}</b> ({user.email})</span>
-              <span style={{ background: user.plan.includes('Premium') ? 'rgba(59, 130, 246, 0.2)' : 'rgba(30, 41, 59, 0.5)', color: user.plan.includes('Premium') ? '#60a5fa' : '#94a3b8', padding: '2px 8px', borderRadius: '6px', fontSize: '11px', border: user.plan.includes('Premium') ? '1px solid #3b82f6' : '1px solid #334155', fontWeight: 'bold' }}>
-                {user.plan.includes('Premium') ? '✨ Enterprise Premium Plan Active' : '📦 Free Tier Active'}
-              </span>
-            </p>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-            <div style={{ background: user.plan.includes('Premium') ? 'linear-gradient(135deg, #1e3a8a, #3b82f6)' : '#1e293b', color: '#fff', padding: '8px 16px', borderRadius: '12px', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '10px', border: '1px solid #334155' }}>
-              <span>👑 Tier: <b>{user.plan}</b></span>
-              {!user.plan.includes('Premium') && (
-                <button onClick={() => setShowUpgradeModal(true)} style={{ background: '#10b981', color: '#fff', border: 'none', padding: '4px 10px', borderRadius: '6px', cursor: 'pointer', fontSize: '11px', fontWeight: 'bold' }}>
-                  Upgrade
-                </button>
-              )}
-            </div>
-
-            <div style={{ background: '#111827', border: '1px solid #059669', color: '#34d399', padding: '8px 12px', borderRadius: '12px', fontSize: '11px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span>🔒</span> <span>Zero-Trust & RBAC</span>
-            </div>
-
-            <button onClick={handleLogout} style={{ background: '#7f1d1d', color: '#fca5a5', border: '1px solid #991b1b', padding: '8px 14px', borderRadius: '10px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer' }}>
-              Log Out
-            </button>
-          </div>
-        </header>
-
-        {/* Main Grid:*/}
-        <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 0.7fr', gap: '25px', boxSizing: 'border-box' }}>
-          <div>
-            <MapComponent />
-          </div>
-          <div>
-            <h2 style={{ fontSize: '16px', color: '#94a3b8', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span>💬</span> AI Assistant Hub
-            </h2>
-            <ChatComponent />
-          </div>
-        </div>
-
-        <div style={{ marginTop: '25px' }}>
-          <PromisePanel />
-        </div>
-
-        <SupplierCatalog />
-
-      </div>
-    </div>
-  );
+  return <CommandCenter user={user} onLogout={handleLogout} />;
 }

@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     eco_speed_fraction: float = 0.6
     min_speed_knots: float = 8.0
 
-    # Μοντέλο καυσίμου (-10 έως +10 rating)
+    # Μοντέλο καυσίμου
     reference_tons_per_day_at_max: float = 20.0
     rating_effect: float = 0.15
 
@@ -68,6 +68,16 @@ class Settings(BaseSettings):
     gmail_folder: str = "INBOX"
     gmail_lookback_days: int = 14
     gmail_max_messages: int = 10
+
+    # Live telemetry (demo simulation + optional real feed)
+    telemetry_time_scale: float = 3600.0
+    telemetry_max_tick_s: float = 5.0
+    telemetry_session_ttl_s: float = 7200.0
+    telemetry_max_sessions: int = 50
+    telemetry_storm_wind_kmh: float = 70.0
+    telemetry_feed_url: str = ""
+    telemetry_feed_api_key: str = ""
+    telemetry_feed_timeout_s: float = 3.0
 
     # Text-to-SQL
     sql_row_limit: int = 200

@@ -17,7 +17,7 @@ L.Marker.prototype.options.icon = DefaultIcon;
 
 const API_URL = 'http://localhost:8000';
 
-// [lon, lat] — GeoJSON order for searoute
+// [lon, lat] — the backend (searoute) uses GeoJSON order
 const PORTS = {
   'Piraeus': [23.64, 37.94],
   'Rotterdam': [4.48, 51.95],
@@ -26,21 +26,19 @@ const PORTS = {
   'Singapore': [103.82, 1.26],
   'Mumbai': [72.84, 18.95],
 };
-
-const EU_PORTS = new Set(['Piraeus', 'Rotterdam']);
-
-const DEFAULT_CHOKEPOINTS = ['hormuz', 'suez'];
+const DEFAULT_CHOKEPOINTS = ['hormuz', 'suez']; // fallback until /trips/chokepoints answers
 const chokepointLabel = (c) => c.split('_').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
 
 const OPTION_STYLE = {
-  'STANDARD': { label: '⚓ Standard', color: '#60a5fa', bg: '#1e3a8a', border: '#2563eb', etsKey: 'fast' },
-  'ECO-FRIENDLY': { label: '🌱 Eco-Friendly', color: '#34d399', bg: '#064e3b', border: '#059669', etsKey: 'eco' },
-  'BUDGET-OPTIMIZED': { label: '💰 Budget', color: '#fbbf24', bg: '#78350f', border: '#d97706', etsKey: 'budget' },
+  'STANDARD': { label: '⚓ Standard', color: '#60a5fa', bg: '#1e3a8a', border: '#2563eb' },
+  'ECO-FRIENDLY': { label: '🌱 Eco-Friendly', color: '#34d399', bg: '#064e3b', border: '#059669' },
+  'BUDGET-OPTIMIZED': { label: '💰 Budget', color: '#fbbf24', bg: '#78350f', border: '#d97706' },
 };
 
 const fmtDuration = (h) => `${Math.floor(h / 24)}d ${Math.round(h % 24)}h`;
 const fmtUsd = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
 
+// Zoom the map to the planned route whenever it changes
 function FitRoute({ positions }) {
   const map = useMap();
   useEffect(() => {
@@ -59,32 +57,10 @@ export default function MapComponent() {
   const [destination, setDestination] = useState('Rotterdam');
   const [blockages, setBlockages] = useState([]);
   const [chokepoints, setChokepoints] = useState(DEFAULT_CHOKEPOINTS);
-  const [vessels, setVessels] = useState([]);
-  const [vesselId, setVesselId] = useState('');
   const [plan, setPlan] = useState(null);
-  const [etsData, setEtsData] = useState(null);
   const [activeOption, setActiveOption] = useState('ECO-FRIENDLY');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-
-  useEffect(() => {
-    fetch(`${API_URL}/vessels`)
-      .then((r) => r.json())
-      .then((d) => {
-        if (d.success && d.data.length > 0) {
-          setVessels(d.data);
-          setVesselId(String(d.data[0].vessel_id));
-        }
-      })
-      .catch(() => {});
-
-    fetch(`${API_URL}/trips/chokepoints`)
-      .then((r) => r.json())
-      .then((j) => Array.isArray(j.data) && j.data.length && setChokepoints(j.data))
-      .catch(() => {});
-  }, []);
-
-  const selectedVessel = vessels.find((v) => String(v.vessel_id) === String(vesselId));
 
   const planTrip = useCallback(async () => {
     if (origin === destination) {
@@ -94,9 +70,6 @@ export default function MapComponent() {
     setLoading(true);
     setError(null);
     try {
-      const maxSpeed = selectedVessel ? Number(selectedVessel.max_speed_knots) : 20;
-      const rating = selectedVessel ? selectedVessel.fuel_efficiency_rating : null;
-
       const response = await fetch(`${API_URL}/trips/plan`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -104,60 +77,38 @@ export default function MapComponent() {
           origin: PORTS[origin],
           destination: PORTS[destination],
           active_blockages: blockages,
-          max_speed_knots: maxSpeed,
-          fuel_efficiency_rating: rating,
+          max_speed_knots: 20,
         }),
       });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
         throw new Error(body.detail || `HTTP ${response.status}`);
       }
-      const tripData = await response.json();
-      setPlan(tripData);
-
-      // Υπολογισμός EU ETS από το /route-options του Γιώργου
-      if (vesselId && tripData.distance_nm) {
-        const etsRes = await fetch(`${API_URL}/route-options`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            vessel_id: Number(vesselId),
-            distance_nm: tripData.distance_nm,
-            origin_in_eu: EU_PORTS.has(origin),
-            destination_in_eu: EU_PORTS.has(destination),
-          }),
-        });
-        if (etsRes.ok) {
-          setEtsData(await etsRes.json());
-        }
-      }
+      setPlan(await response.json());
     } catch (e) {
-      setPlan(null);
-      setEtsData(null);
+      setPlan(null); // never show a stale route next to an error
       setError(e.message);
     } finally {
       setLoading(false);
     }
-  }, [origin, destination, blockages, selectedVessel, vesselId]);
+  }, [origin, destination, blockages]);
 
+  // Plan the default route once on load, and load the chokepoints the backend supports
   useEffect(() => {
     planTrip();
-  }, [planTrip]);
+    fetch(`${API_URL}/trips/chokepoints`)
+      .then((r) => r.json())
+      .then((j) => Array.isArray(j.data) && j.data.length && setChokepoints(j.data))
+      .catch(() => {});
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggleBlockage = (name) =>
     setBlockages((prev) => (prev.includes(name) ? prev.filter((b) => b !== name) : [...prev, name]));
 
+  // backend [lon, lat] -> leaflet [lat, lon]
   const positions = plan ? plan.route_coordinates.map(([lon, lat]) => [lat, lon]) : [];
   const option = plan ? plan.options.find((o) => o.name === activeOption) : null;
   const style = OPTION_STYLE[activeOption];
-
-  // EU ETS υπολογισμός (100% ΕΕ-ΕΕ, 50% ΕΕ-Εκτός, 0% Εκτός-Εκτός)
-  const originInEu = EU_PORTS.has(origin);
-  const destInEu = EU_PORTS.has(destination);
-  const scopeFactor = originInEu && destInEu ? 1.0 : (originInEu || destInEu ? 0.5 : 0.0);
-  const euaPrice = etsData?.assumptions?.eua_price_per_ton ?? 75;
-  const carbonCostUsd = option ? option.co2_emissions_tons * scopeFactor * euaPrice : 0;
-  const totalWithEtsUsd = option ? option.total_cost_usd + carbonCostUsd : 0;
 
   const ships = [
     { id: 1, name: 'M/V Blue Star 1', lat: 37.9430, lon: 23.6464, speed: '18.5 knots', status: 'On Course', fuel: '12.4 t/day' },
@@ -190,7 +141,7 @@ export default function MapComponent() {
             Live Geographic Sea Radar & Routing
           </h3>
           <span style={{ fontSize: '12px', background: 'rgba(255,255,255,0.1)', padding: '4px 10px', borderRadius: '6px', color: '#94a3b8' }}>
-            Global Sea Routing (searoute + Open-Meteo + EU ETS)
+            Global Sea Routing (searoute + Open-Meteo)
           </span>
         </div>
 
@@ -213,20 +164,6 @@ export default function MapComponent() {
             style={{ background: '#10b981', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '6px', cursor: loading ? 'wait' : 'pointer', fontSize: '11px', fontWeight: 'bold' }}>
             {loading ? 'Planning…' : 'Plan route'}
           </button>
-
-          {vessels.length > 0 && (
-            <select
-              value={vesselId}
-              onChange={(e) => setVesselId(e.target.value)}
-              style={{ ...selectStyle, marginLeft: 'auto' }}
-            >
-              {vessels.map((v) => (
-                <option key={v.vessel_id} value={v.vessel_id}>
-                  🚢 {v.vessel_name} ({v.max_speed_knots} kn)
-                </option>
-              ))}
-            </select>
-          )}
         </div>
 
         {/* Option buttons */}
@@ -259,15 +196,12 @@ export default function MapComponent() {
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8', fontSize: '11px' }}>
               <span>Speed: <b style={{ color: style.color }}>{option.speed_knots} kn</b> (effective {option.effective_speed_knots} kn) · Fuel: <b>{option.fuel_tons} t</b></span>
-              <span>CO₂: <b style={{ color: '#34d399' }}>{option.co2_emissions_tons} t</b> · Fuel cost: <b style={{ color: '#fbbf24' }}>{fmtUsd(option.fuel_cost_usd)}</b> · Total (με EU ETS): <b style={{ color: '#fbbf24' }}>{fmtUsd(totalWithEtsUsd)}</b></span>
+              <span>CO₂: <b style={{ color: '#34d399' }}>{option.co2_emissions_tons} t</b> · Fuel cost: <b style={{ color: '#fbbf24' }}>{fmtUsd(option.fuel_cost_usd)}</b> · Total: <b style={{ color: '#fbbf24' }}>{fmtUsd(option.total_cost_usd)}</b></span>
             </div>
             <div style={{ color: '#64748b', fontSize: '10px' }}>
               {plan.weather.available
                 ? `🌬️ Wind avg ${plan.weather.wind_speed_kmh} km/h (max ${plan.weather.max_wind_speed_kmh}) along route · speed made good −${plan.weather.speed_penalty_pct}%`
                 : '🌬️ Weather unavailable — no weather penalty applied'}
-            </div>
-            <div style={{ color: '#64748b', fontSize: '10px' }}>
-              🇪🇺 Περιλαμβάνει κόστος EU ETS <b style={{ color: '#cbd5e1' }}>{fmtUsd(carbonCostUsd)}</b> ({Math.round(scopeFactor * 100)}% κάλυψη εκπομπών ΕΕ, ${euaPrice}/t CO₂)
             </div>
           </>
         )}

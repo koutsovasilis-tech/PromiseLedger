@@ -1,0 +1,411 @@
+/* Login page — maritime night-sea theme. Pure CSS animations; transform/opacity only. */
+
+.login {
+  --bg: #060a13;
+  --card: rgba(15, 23, 42, 0.72);
+  --line: rgba(148, 163, 184, 0.16);
+  --ink: #f8fafc;
+  --muted: #94a3b8;
+  --accent: #38bdf8;
+  --accent-strong: #2563eb;
+  --field: rgba(30, 41, 59, 0.7);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
+  padding: 24px;
+  box-sizing: border-box;
+  background: radial-gradient(120% 90% at 50% 0%, #0f1d3a 0%, var(--bg) 60%);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+/* ---------- Background ---------- */
+.login__bg {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.login__glow {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(80px);
+  opacity: 0.55;
+  will-change: transform;
+}
+.login__glow--a {
+  width: 460px; height: 460px;
+  top: -140px; left: -120px;
+  background: radial-gradient(circle, #0ea5e9 0%, transparent 70%);
+  animation: login-drift-a 18s ease-in-out infinite alternate;
+}
+.login__glow--b {
+  width: 520px; height: 520px;
+  right: -180px; bottom: -160px;
+  background: radial-gradient(circle, #1d4ed8 0%, transparent 70%);
+  animation: login-drift-b 22s ease-in-out infinite alternate;
+}
+
+/* Sonar rings centred behind the card */
+.login__sonar {
+  position: absolute;
+  top: 50%; left: 50%;
+  width: 0; height: 0;
+}
+.login__sonar span {
+  position: absolute;
+  width: 760px; height: 760px;
+  margin: -380px 0 0 -380px;
+  border-radius: 50%;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  opacity: 0;
+  transform: scale(0.2);
+  animation: login-sonar 9s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+}
+.login__sonar span:nth-child(2) { animation-delay: 3s; }
+.login__sonar span:nth-child(3) { animation-delay: 6s; }
+
+/* Faint chart grid, masked to fade out at the edges */
+.login__grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(var(--line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 56px 56px;
+  opacity: 0.35;
+  -webkit-mask-image: radial-gradient(70% 60% at 50% 45%, #000 0%, transparent 100%);
+  mask-image: radial-gradient(70% 60% at 50% 45%, #000 0%, transparent 100%);
+}
+
+/* Layered waves along the bottom */
+.login__waves {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 22vh;
+  min-height: 120px;
+  overflow: hidden;
+}
+.login__wave {
+  position: absolute;
+  left: 0; bottom: 0;
+  width: 200%;
+  height: 100%;
+  will-change: transform;
+}
+.login__wave--1 { opacity: 0.5;  animation: login-wave 26s linear infinite; }
+.login__wave--2 { opacity: 0.35; animation: login-wave 38s linear infinite reverse; height: 80%; }
+.login__wave--3 { opacity: 0.22; animation: login-wave 52s linear infinite; height: 60%; }
+
+/* ---------- Card ---------- */
+.login__card {
+  position: relative;
+  width: 100%;
+  max-width: 420px;
+  padding: 40px;
+  box-sizing: border-box;
+  border-radius: 20px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  box-shadow:
+    0 30px 60px -20px rgba(0, 0, 0, 0.7),
+    0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+  animation: login-card-in 0.8s var(--ease) both;
+}
+
+/* Slow light sweep along the card's top edge */
+.login__card::before {
+  content: "";
+  position: absolute;
+  top: -1px; left: 12%; right: 12%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(125, 211, 252, 0.9), transparent);
+  opacity: 0.8;
+  animation: login-edge 6s ease-in-out infinite;
+}
+
+/* Staggered entrance for each block */
+.login__rise {
+  animation: login-rise 0.7s var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 80ms + 180ms);
+}
+
+/* ---------- Brand ---------- */
+.login__brand {
+  text-align: center;
+  margin-bottom: 32px;
+}
+.login__logo {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 68px; height: 68px;
+  border-radius: 20px;
+  color: #e0f2fe;
+  background: linear-gradient(145deg, rgba(14, 165, 233, 0.28), rgba(37, 99, 235, 0.18));
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  box-shadow: 0 10px 30px -8px rgba(14, 165, 233, 0.55);
+  animation: login-logo-in 0.9s var(--ease) 0.1s both;
+}
+.login__logo::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 1px solid rgba(56, 189, 248, 0.6);
+  opacity: 0;
+  animation: login-ping 3.6s ease-out 1.2s infinite;
+}
+.login__logo svg {
+  animation: login-bob 5s ease-in-out infinite;
+}
+.login__title {
+  margin: 18px 0 8px;
+  color: #fff;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+.login__sub {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* ---------- Form ---------- */
+.login__form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.login__field label {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  transition: color 0.2s ease;
+}
+.login__field:focus-within label { color: #bae6fd; }
+
+.login__input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  min-height: 44px;
+  background: var(--field);
+  border: 1px solid #334155;
+  border-radius: 10px;
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.25s ease, background-color 0.2s ease;
+}
+.login__input::placeholder { color: #64748b; }
+.login__input:hover { border-color: #475569; }
+.login__input:focus {
+  border-color: var(--accent);
+  background: rgba(30, 41, 59, 0.95);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.2), 0 6px 20px -8px rgba(56, 189, 248, 0.5);
+}
+
+/* Company-name field expands in when registering */
+.login__reveal {
+  display: grid;
+  animation: login-reveal 0.5s var(--ease) both;
+}
+.login__reveal > div { min-height: 0; overflow: hidden; padding: 2px; margin: -2px; }
+
+/* Primary button */
+.login__submit {
+  position: relative;
+  overflow: hidden;
+  margin-top: 12px;
+  min-height: 46px;
+  padding: 12px;
+  border: 0;
+  border-radius: 10px;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  background: linear-gradient(135deg, #2563eb, #0ea5e9);
+  box-shadow: 0 10px 24px -10px rgba(37, 99, 235, 0.9);
+  transition: transform 0.2s var(--ease), box-shadow 0.25s ease, filter 0.2s ease;
+}
+.login__submit::after {
+  content: "";
+  position: absolute;
+  top: 0; bottom: 0; left: -60%;
+  width: 40%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  transform: skewX(-20deg) translateX(-120%);
+  pointer-events: none;
+}
+.login__submit:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 16px 30px -10px rgba(14, 165, 233, 0.8);
+  filter: brightness(1.08);
+}
+.login__submit:hover::after {
+  animation: login-shine 0.9s ease;
+}
+.login__submit:active {
+  transform: translateY(0) scale(0.985);
+  box-shadow: 0 6px 14px -8px rgba(37, 99, 235, 0.9);
+}
+.login__label-swap {
+  display: inline-block;
+  animation: login-swap 0.35s var(--ease) both;
+}
+
+/* ---------- Demo logins ---------- */
+.login__demo {
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+.login__demo-title {
+  margin-bottom: 12px;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: center;
+}
+.login__demo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.login__demo-btn {
+  min-height: 36px;
+  padding: 8px 12px;
+  background: var(--field);
+  border: 1px solid #334155;
+  border-radius: 8px;
+  color: var(--accent);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  transition: transform 0.2s var(--ease), border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+  animation: login-rise 0.6s var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 70ms + 560ms);
+}
+.login__demo-btn:hover {
+  transform: translateX(4px);
+  border-color: rgba(56, 189, 248, 0.6);
+  background: rgba(14, 165, 233, 0.1);
+  box-shadow: 0 6px 16px -10px rgba(56, 189, 248, 0.7);
+}
+.login__demo-btn:active { transform: translateX(2px) scale(0.99); }
+
+/* ---------- Switch mode ---------- */
+.login__switch {
+  margin-top: 28px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+.login__link {
+  position: relative;
+  padding: 2px 0;
+  background: none;
+  border: 0;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 700;
+}
+.login__link::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 1px;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.3s var(--ease);
+}
+.login__link:hover::after,
+.login__link:focus-visible::after { transform: scaleX(1); }
+
+/* ---------- Keyframes ---------- */
+@keyframes login-card-in {
+  from { opacity: 0; transform: translateY(28px) scale(0.97); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes login-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes login-logo-in {
+  from { opacity: 0; transform: scale(0.6) rotate(-10deg); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes login-bob {
+  0%, 100% { transform: translateY(0) rotate(-2deg); }
+  50%      { transform: translateY(-3px) rotate(2deg); }
+}
+@keyframes login-ping {
+  0%   { opacity: 0.7; transform: scale(1); }
+  70%, 100% { opacity: 0; transform: scale(1.45); }
+}
+@keyframes login-edge {
+  0%, 100% { transform: translateX(-30%); opacity: 0.2; }
+  50%      { transform: translateX(30%);  opacity: 0.9; }
+}
+@keyframes login-sonar {
+  0%   { opacity: 0;    transform: scale(0.2); }
+  15%  { opacity: 0.8; }
+  100% { opacity: 0;    transform: scale(1.3); }
+}
+@keyframes login-drift-a {
+  to { transform: translate(120px, 80px) scale(1.15); }
+}
+@keyframes login-drift-b {
+  to { transform: translate(-140px, -60px) scale(1.1); }
+}
+@keyframes login-wave {
+  from { transform: translateX(0); }
+  to   { transform: translateX(-50%); }
+}
+@keyframes login-shine {
+  to { transform: skewX(-20deg) translateX(420%); }
+}
+@keyframes login-reveal {
+  from { grid-template-rows: 0fr; opacity: 0; }
+  to   { grid-template-rows: 1fr; opacity: 1; }
+}
+@keyframes login-swap {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 480px) {
+  .login { padding: 16px; }
+  .login__card { padding: 28px 22px; border-radius: 16px; }
+  .login__sonar span { width: 520px; height: 520px; margin: -260px 0 0 -260px; }
+}
+
+/* ---------- Reduced motion: everything rests, nothing stays hidden ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .login *, .login *::before, .login *::after {
+    animation-duration: 0.001ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+  .login__sonar span { opacity: 0; }
+}

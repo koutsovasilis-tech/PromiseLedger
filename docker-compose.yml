@@ -8,12 +8,18 @@ services:
     volumes:
       - ./backend:/app
     environment:
+      environment:
       DATABASE_URL: postgresql://maritime_user:password@db:5432/maritime_db
       DATABASE_READONLY_URL: postgresql://ledger_ro:ledger_ro@db:5432/maritime_db
       OLLAMA_URL: http://ollama:11434
       OLLAMA_MODEL: qwen2.5:7b
+      GMAIL_ADDRESS: ${GMAIL_ADDRESS:-}
+      GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
+      GMAIL_FOLDER: ${GMAIL_FOLDER:-INBOX}
       PUSHOVER_APP_TOKEN: ${PUSHOVER_APP_TOKEN:-}
       PUSHOVER_USER_KEY: ${PUSHOVER_USER_KEY:-}
+      TELEMETRY_FEED_URL: ${TELEMETRY_FEED_URL:-}
+      TELEMETRY_FEED_API_KEY: ${TELEMETRY_FEED_API_KEY:-}
     depends_on:
       - db
       - ollama
