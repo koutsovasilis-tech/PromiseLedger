@@ -1,17 +1,19 @@
 /* eslint-disable react/prop-types */
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpDown,
+  Check,
   ChevronDown,
   CircleAlert,
   Compass,
   Loader2,
   PanelLeftClose,
   Route,
+  Search,
   SlidersHorizontal,
   TriangleAlert,
 } from 'lucide-react';
-import { CHOKEPOINTS, PORTS, PRESET_CHIPS, PROFILES } from '../lib/maritime';
+import { CHOKEPOINTS, PORT_GROUPS, PRESET_CHIPS, PROFILES } from '../lib/maritime';
 import { fmt } from '../lib/format';
 import InboxPanel from '../InboxPanel';
 import { IconButton, PANEL, PANEL_INSET, PanelHeader, SectionTitle } from './ui';
@@ -20,9 +22,168 @@ const INPUT =
   'h-11 w-full rounded-lg border bg-slate-950/80 px-3 text-sm text-slate-100 placeholder:text-slate-400 transition-colors hover:border-slate-500';
 const inputBorder = (invalid) => (invalid ? 'border-rose-400' : 'border-slate-600');
 
+/* ---------- Port picker: searchable, grouped by region (ARIA combobox + listbox) ---------- */
+const matchPort = (p, q) =>
+  !q ||
+  p.name.toLowerCase().includes(q) ||
+  p.locode.toLowerCase().includes(q) ||
+  p.country.toLowerCase().includes(q) ||
+  p.aliases?.some((a) => a.toLowerCase().includes(q));
+
+function PortPicker({ id, name, listId, value, onChange, invalid, describedBy, placeholder }) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const wrapRef = useRef(null);
+  const listRef = useRef(null);
+
+  // The text box stays a free-form "port or lat, lon" field; the list filters by what is typed. Once the value is
+  // exactly a known port, show everything again so the full list is one click away.
+  const query = value.trim().toLowerCase();
+  const exact = PORT_GROUPS.some((g) => g.ports.some((p) => p.name.toLowerCase() === query));
+  const groups = useMemo(
+    () =>
+      PORT_GROUPS.map((g) => ({ ...g, ports: g.ports.filter((p) => matchPort(p, exact ? '' : query)) })).filter(
+        (g) => g.ports.length > 0,
+      ),
+    [query, exact],
+  );
+  const flat = useMemo(() => groups.flatMap((g) => g.ports), [groups]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => {
+      if (!wrapRef.current?.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [open]);
+
+  useEffect(() => {
+    if (open && active >= 0) listRef.current?.querySelector(`[data-idx="${active}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [active, open]);
+
+  const choose = (port) => {
+    onChange(port.name);
+    setOpen(false);
+    setActive(-1);
+  };
+
+  const onKeyDown = (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!open) {
+        setOpen(true);
+        return;
+      }
+      if (!flat.length) return;
+      const step = e.key === 'ArrowDown' ? 1 : -1;
+      setActive((i) => (i + step + flat.length) % flat.length);
+    } else if (e.key === 'Enter' && open && active >= 0 && flat[active]) {
+      e.preventDefault(); // pick the highlighted port instead of submitting the form
+      choose(flat[active]);
+    } else if (e.key === 'Enter' && open) {
+      setOpen(false); // let the form submit; just tuck the list away
+    } else if (e.key === 'Escape' && open) {
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+    }
+  };
+
+  let idx = -1;
+  return (
+    <div
+      ref={wrapRef}
+      className="relative"
+      onBlur={(e) => {
+        if (!wrapRef.current?.contains(e.relatedTarget)) setOpen(false); // Tab / click away closes the list
+      }}
+    >
+      <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+      <input
+        id={id}
+        name={name}
+        type="text"
+        role="combobox"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-autocomplete="list"
+        aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
+        aria-invalid={invalid}
+        aria-describedby={describedBy}
+        value={value}
+        onChange={(e) => {
+          onChange(e.target.value);
+          setOpen(true);
+          setActive(-1);
+        }}
+        onFocus={() => setOpen(true)}
+        onKeyDown={onKeyDown}
+        autoComplete="off"
+        spellCheck={false}
+        placeholder={placeholder}
+        className={`${INPUT} pl-9 pr-9 ${inputBorder(invalid)}`}
+      />
+      <ChevronDown
+        className={`pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-slate-400 transition-transform duration-150 ease-out ${open ? 'rotate-180' : ''}`}
+        aria-hidden="true"
+      />
+
+      {open && (
+        <div
+          ref={listRef}
+          id={listId}
+          role="listbox"
+          aria-label="Ports"
+          className="combo-list anim-pop absolute inset-x-0 top-full z-30 mt-1.5 max-h-64 overflow-y-auto overscroll-contain rounded-lg border border-slate-700 bg-slate-900 py-1 shadow-2xl shadow-black/60"
+        >
+          {flat.length === 0 && (
+            <p className="px-3 py-3 text-xs text-slate-400">No matching port. You can still type "lat, lon".</p>
+          )}
+          {groups.map((g) => (
+            <div key={g.region} role="group" aria-label={g.region}>
+              <p className="sticky top-0 z-10 bg-slate-900/95 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 backdrop-blur-sm">
+                {g.region}
+              </p>
+              {g.ports.map((p) => {
+                idx += 1;
+                const i = idx;
+                const selected = p.name.toLowerCase() === value.trim().toLowerCase();
+                return (
+                  <div
+                    key={p.name}
+                    id={`${listId}-${i}`}
+                    data-idx={i}
+                    role="option"
+                    aria-selected={selected}
+                    onMouseDown={(e) => e.preventDefault()} // keep focus in the input so blur never eats the click
+                    onClick={() => choose(p)}
+                    onPointerEnter={() => setActive(i)}
+                    className={`flex min-h-10 cursor-pointer items-center gap-3 px-3 text-sm transition-colors duration-150 ease-out ${
+                      i === active ? 'bg-slate-800 text-slate-50' : 'text-slate-200'
+                    }`}
+                  >
+                    <span className="min-w-0 flex-1 truncate">
+                      {p.name}
+                      <span className="ml-2 text-xs text-slate-400">{p.country}</span>
+                    </span>
+                    <span className="font-mono text-xs text-slate-400 tabular-nums">{p.locode}</span>
+                    {selected && <Check className="size-4 shrink-0 text-cyan-300" aria-hidden="true" />}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ---------- Origin / destination ---------- */
-function LocationField({ label, name, value, onChange, error, resolved, listId }) {
+function LocationField({ label, name, value, onChange, error, resolved }) {
   const id = useId();
+  const listId = `${id}-ports`;
   const errId = `${id}-err`;
   const showResolved = resolved && !resolved.error;
 
@@ -31,19 +192,15 @@ function LocationField({ label, name, value, onChange, error, resolved, listId }
       <label htmlFor={id} className="mb-1.5 block text-xs font-medium text-slate-300">
         {label}
       </label>
-      <input
+      <PortPicker
         id={id}
         name={name}
-        type="text"
-        list={listId}
+        listId={listId}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
-        autoComplete="off"
-        spellCheck={false}
-        placeholder="Port or lat, lon — e.g. 37.94, 23.64"
-        aria-invalid={Boolean(error)}
-        aria-describedby={error ? errId : undefined}
-        className={`${INPUT} ${inputBorder(error)}`}
+        onChange={onChange}
+        invalid={Boolean(error)}
+        describedBy={error ? errId : undefined}
+        placeholder="Search a port or enter lat, lon"
       />
       {error ? (
         <p id={errId} className="mt-1.5 flex items-center gap-1.5 text-xs text-rose-300">
@@ -52,7 +209,7 @@ function LocationField({ label, name, value, onChange, error, resolved, listId }
         </p>
       ) : (
         showResolved && (
-          <p className="mt-1.5 font-mono text-xs text-slate-400 tabular-nums">
+          <p className="anim-pop mt-1.5 font-mono text-xs text-slate-400 tabular-nums">
             {resolved.lat.toFixed(3)}°, {resolved.lon.toFixed(3)}°
           </p>
         )
@@ -66,7 +223,7 @@ function LocationField({ label, name, value, onChange, error, resolved, listId }
               type="button"
               aria-pressed={active}
               onClick={() => onChange(p)}
-              className={`h-9 rounded-md border px-3 text-xs font-medium transition-colors ${
+              className={`h-9 rounded-md border px-3 text-xs font-medium ${
                 active
                   ? 'border-cyan-400 bg-cyan-400/15 text-cyan-200'
                   : 'border-slate-700 bg-slate-800/60 text-slate-300 hover:border-slate-500 hover:text-slate-100'
@@ -112,9 +269,9 @@ function Segmented({ labelId, options, value, onChange }) {
             tabIndex={checked ? 0 : -1}
             onClick={() => onChange(o.key)}
             onKeyDown={(e) => onKeyDown(e, i)}
-            className={`flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-md px-1.5 py-2 text-center text-xs font-medium leading-tight transition-colors ${
+            className={`flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-md px-1.5 py-2 text-center text-xs font-medium leading-tight ${
               checked
-                ? 'bg-cyan-400 text-slate-950 shadow'
+                ? 'bg-cyan-400 text-slate-950'
                 : 'text-slate-300 hover:bg-slate-800 hover:text-slate-100'
             }`}
           >
@@ -181,7 +338,7 @@ function DetourBadge({ closedCount, plan, isStale, loading }) {
   return (
     <div
       role="status"
-      className="flex items-center gap-4 rounded-lg border border-amber-400/70 bg-amber-400/10 p-4"
+      className="anim-pop flex items-center gap-4 rounded-lg border border-amber-400/70 bg-amber-400/10 p-4"
     >
       <TriangleAlert className="size-6 shrink-0 text-amber-400" aria-hidden="true" />
       <div className="min-w-0 flex-1">
@@ -256,11 +413,13 @@ function AdvancedParameters({ params, setParam, errors, showErrors }) {
         <span className="flex-1">Advanced parameters</span>
         {hasError && <span className="text-xs text-rose-300">Fix errors</span>}
         <ChevronDown
-          className={`size-4 text-slate-400 transition-transform ${expanded ? 'rotate-180' : ''}`}
+          className={`size-4 text-slate-400 transition-transform duration-150 ease-out ${expanded ? 'rotate-180' : ''}`}
           aria-hidden="true"
         />
       </button>
-      <div id={panelId} hidden={!expanded} className="grid grid-cols-2 gap-x-4 gap-y-5 border-t border-slate-700 p-4">
+      <div id={panelId} data-open={expanded} className="collapsible">
+      <div className="collapsible-inner">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-5 border-t border-slate-700 p-4">
         <ParamField
           label="Max speed"
           unit="kn"
@@ -298,19 +457,20 @@ function AdvancedParameters({ params, setParam, errors, showErrors }) {
           hint="100 = 50% lower burn"
         />
       </div>
+      </div>
+      </div>
     </section>
   );
 }
 
 /* ---------- Panel ---------- */
-export default function RouteControlPanel({ planner, onCollapse }) {
+export default function RouteControlPanel({ planner, onCollapse, open = true }) {
   const {
     form, setField, setParam, swapEndpoints, toggleChokepoint,
     profile, setProfile, validation, showErrors, plan, loading, error, isStale, submit,
   } = planner;
   const errors = validation.errors;
   const profileLabelId = useId();
-  const portsListId = useId();
 
   return (
     <form
@@ -320,7 +480,9 @@ export default function RouteControlPanel({ planner, onCollapse }) {
         submit();
       }}
       aria-label="Route control panel"
-      className={`${PANEL} ${PANEL_INSET} absolute left-6 z-10 flex w-96 max-w-[calc(100vw-3rem)] flex-col`}
+      data-open={open}
+      data-side="left"
+      className={`${PANEL} ${PANEL_INSET} floating-panel absolute left-6 z-10 flex w-96 max-w-[calc(100vw-3rem)] flex-col`}
     >
       <PanelHeader icon={Compass} title="Route Control" subtitle="Plan · compare · avoid chokepoints">
         <IconButton label="Hide control panel" onClick={onCollapse}>
@@ -329,12 +491,6 @@ export default function RouteControlPanel({ planner, onCollapse }) {
       </PanelHeader>
 
       <div className="flex-1 space-y-6 overflow-y-auto overscroll-contain px-5 py-5">
-        <datalist id={portsListId}>
-          {PORTS.map((p) => (
-            <option key={p.name} value={p.name} />
-          ))}
-        </datalist>
-
         {/* Route inputs */}
         <section aria-labelledby="route-title">
           <SectionTitle id="route-title" icon={Route}>Route</SectionTitle>
@@ -346,7 +502,6 @@ export default function RouteControlPanel({ planner, onCollapse }) {
               onChange={(v) => setField('origin', v)}
               error={showErrors ? errors.origin : undefined}
               resolved={validation.origin}
-              listId={portsListId}
             />
             <div className="flex justify-center">
               <button
@@ -366,7 +521,6 @@ export default function RouteControlPanel({ planner, onCollapse }) {
               onChange={(v) => setField('destination', v)}
               error={showErrors ? errors.destination : undefined}
               resolved={validation.destination}
-              listId={portsListId}
             />
           </div>
         </section>
