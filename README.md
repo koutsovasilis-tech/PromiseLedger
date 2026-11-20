@@ -303,4 +303,4 @@ We would rather say it than have a judge find it.
 - Open-Meteo for wind data
 - OpenStreetMap contributors for map tiles
 - Port, seaport and bunker-price reference data as credited in `backend/seed.py` (Upply Global Seaport Open Data, IMF PortWatch, USDA Agricultural Transportation Open Data Platform)
-- The voyages dataset in `backend/data/maritime_voyages.csv` `[add source and licence]`
+- The voyages dataset in `backend/data/maritime_voyages.csv` 
