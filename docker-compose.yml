@@ -1,18 +1,66 @@
 services:
+  db:
+    image: ankane/pgvector:latest
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-maritime_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
+      POSTGRES_DB: ${POSTGRES_DB:-maritime_db}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./backend/init_db:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+  ollama-init:
+    image: curlimages/curl:latest
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
+    command:
+      - sh
+      - -c
+      - |
+        for i in 1 2 3 4 5 6 7 8 9 10; do
+          if curl -sf http://ollama:11434/api/tags | grep -q "$$OLLAMA_MODEL"; then
+            echo "Model $$OLLAMA_MODEL is ready"
+            exit 0
+          fi
+          echo "Downloading $$OLLAMA_MODEL (attempt $$i). This can take several minutes."
+          curl -sf -X POST http://ollama:11434/api/pull -d "{\"name\": \"$$OLLAMA_MODEL\", \"stream\": false}" > /dev/null
+          sleep 5
+        done
+        echo "Could not download $$OLLAMA_MODEL. Chat and email extraction stay unavailable until it is pulled." >&2
+        exit 1
+    restart: "no"
+
   api:
     build:
       context: ./backend
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-    ports:
-      - "8000:8000"
-    volumes:
-      - ./backend:/app
     environment:
-      environment:
-      DATABASE_URL: postgresql://maritime_user:password@db:5432/maritime_db
-      DATABASE_READONLY_URL: postgresql://ledger_ro:ledger_ro@db:5432/maritime_db
+      DATABASE_URL: postgresql://${POSTGRES_USER:-maritime_user}:${POSTGRES_PASSWORD:-password}@db:5432/${POSTGRES_DB:-maritime_db}
+      DATABASE_READONLY_URL: postgresql://ledger_ro:ledger_ro@db:5432/${POSTGRES_DB:-maritime_db}
       OLLAMA_URL: http://ollama:11434
-      OLLAMA_MODEL: qwen2.5:7b
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
       GMAIL_ADDRESS: ${GMAIL_ADDRESS:-}
       GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
       GMAIL_FOLDER: ${GMAIL_FOLDER:-INBOX}
@@ -20,49 +68,38 @@ services:
       PUSHOVER_USER_KEY: ${PUSHOVER_USER_KEY:-}
       TELEMETRY_FEED_URL: ${TELEMETRY_FEED_URL:-}
       TELEMETRY_FEED_API_KEY: ${TELEMETRY_FEED_API_KEY:-}
-    depends_on:
-      - db
-      - ollama
-
-  db:
-    image: ankane/pgvector:latest
-    environment:
-      POSTGRES_USER: maritime_user
-      POSTGRES_PASSWORD: password
-      POSTGRES_DB: maritime_db
     ports:
-      - "5432:5432"
-    volumes:
-      - pgdata5:/var/lib/postgresql/data
-      - ./backend/init_db:/docker-entrypoint-initdb.d:ro
-
-  ollama:
-    image: ollama/ollama
-    ports:
-      - "11434:11434"
-    volumes:
-      - ollama_data:/root/.ollama
-
-  ollama-init:
-    image: curlimages/curl:latest
+      - "${API_PORT:-8000}:8000"
     depends_on:
-      - ollama
-    command: >
-      sh -c "
-      until curl -s http://ollama:11434/api/tags > /dev/null; do echo 'Waiting for Ollama...'; sleep 3; done;
-      echo 'Ollama is up! Pulling model...';
-      curl -X POST http://ollama:11434/api/pull -d '{\"name\": \"qwen2.5:7b\"}';
-      echo 'Model pulled successfully!';
-      "
-    restart: "no"
+      db:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    restart: unless-stopped
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
     ports:
-      - "5173:5173"
+      - "${FRONTEND_PORT:-5173}:80"
     depends_on:
-      - api
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    restart: unless-stopped
 
 volumes:
-  pgdata5:
+  pgdata:
   ollama_data:
