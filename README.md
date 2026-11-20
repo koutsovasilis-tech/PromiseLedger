@@ -8,7 +8,7 @@ Ships constantly adjust speed around promises that arrive by email: *"the berth 
 
 Promise Ledger keeps that score. It reads the email, checks what that agent or supplier has really done at that port before, predicts when the thing will actually happen, and recommends the speed that gets the ship there *just in time*. A person approves every recommendation, and the real outcome is written back so the next prediction is a little better.
 
-> Demo video: `[add link]`
+> Demo video: [`[add link]`](https://youtu.be/z4gc24ddw_0)
 > Team: George-Anastasios Koutsovasilis · Sotiris Papaswthriou · Alexandros Drakopoulos · Giannhs Panoushs · Antzela Kalemi
 
 ---
