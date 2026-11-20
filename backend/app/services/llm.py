@@ -26,8 +26,25 @@ async def _chat(system: str, user: str, fmt: dict | None = None) -> str:
             r = await client.post(f"{settings.ollama_url}/api/chat", json=payload)
             r.raise_for_status()
         return r.json()["message"]["content"]
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code == 404:
+            raise LLMError(f"The language model '{settings.ollama_model}' is not available yet "
+                           "(it may still be downloading). Try again in a few minutes.") from e
+        raise LLMError(f"Ollama call failed: {e}") from e
     except (httpx.HTTPError, KeyError) as e:
         raise LLMError(f"Ollama call failed: {e}") from e
+
+
+async def status() -> dict:
+    wanted = settings.ollama_model if ":" in settings.ollama_model else settings.ollama_model + ":latest"
+    try:
+        async with httpx.AsyncClient(timeout=3, trust_env=False) as client:
+            r = await client.get(f"{settings.ollama_url}/api/tags")
+            r.raise_for_status()
+        names = [m.get("name", "") for m in r.json().get("models", [])]
+        return {"server": True, "model_ready": wanted in names}
+    except (httpx.HTTPError, ValueError):
+        return {"server": False, "model_ready": False}
 
 
 async def chat_json(system: str, user: str, schema: dict) -> dict:
