@@ -18,7 +18,7 @@ from app.routers import (
     trips,
     vessels,
 )
-from app.services import monitoring_service
+from app.services import monitoring_service, readiness
 from app.services.ml_prediction_service import get_ml_prediction_service
 
 log = logging.getLogger(__name__)
@@ -45,7 +45,7 @@ app = FastAPI(title="Promise Ledger API", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=settings.cors_origin_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -71,3 +71,8 @@ async def read_root():
 @app.get("/health")
 async def health():
     return {"status": "ok", "ml_fuel_benchmark": get_ml_prediction_service().metadata()}
+
+
+@app.get("/health/ready")
+async def health_ready():
+    return await readiness.check()
