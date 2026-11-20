@@ -1,56 +1,218 @@
-import React from 'react';
 
-export default function UpgradeModal({ isOpen, onClose, companyName, onConfirm }) {
+import React, { useEffect, useRef } from 'react';
+import './UpgradeModal.css';
+
+const FOCUSABLE =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+const features = [
+  {
+    title: 'AI route optimization',
+    description:
+      'Voyage planning powered by the Qwen2.5 engine.',
+  },
+  {
+    title: 'Satellite AIS & weather',
+    description:
+      'Live vessel positions and meteorological feeds.',
+  },
+  {
+    title: 'Carbon analytics',
+    description:
+      'Emissions reporting and compliance forecasting.',
+  },
+  {
+    title: 'Enterprise security',
+    description:
+      'Role-based access control and priority support.',
+  },
+];
+
+export default function UpgradeModal({
+  isOpen,
+  onClose,
+  companyName,
+  onConfirm,
+}) {
+  const panelRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  const pressedOnBackdrop = useRef(false);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const previouslyFocused = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
+
+    document.body.style.overflow = 'hidden';
+    panelRef.current?.focus();
+
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+
+      if (e.key !== 'Tab' || !panelRef.current) return;
+
+      const items = Array.from(
+        panelRef.current.querySelectorAll(FOCUSABLE)
+      );
+
+      if (!items.length) return;
+
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+
+      if (e.shiftKey &&
+        (active === first || active === panelRef.current)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', onKey);
+
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = previousOverflow;
+
+      if (
+        previouslyFocused instanceof HTMLElement &&
+        document.contains(previouslyFocused)
+      ) {
+        previouslyFocused.focus();
+      }
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   return (
-    <div style={{ position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', background: 'rgba(0,0,0,0.85)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, backdropFilter: 'blur(8px)', padding: '20px', boxSizing: 'border-box' }}>
-      <div style={{ background: '#111827', padding: '40px', borderRadius: '20px', width: '100%', maxWidth: '650px', border: '1px solid #3b82f6', boxShadow: '0 25px 60px rgba(0,0,0,0.9)', boxSizing: 'border-box' }}>
-        
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-          <h2 style={{ margin: 0, color: '#38bdf8', fontSize: '22px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span>👑</span> Enterprise Premium Plan Upgrade
-          </h2>
-          <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: '#94a3b8', fontSize: '22px', cursor: 'pointer' }}>✕</button>
-        </div>
-        
-        <p style={{ color: '#9ca3af', fontSize: '14px', marginBottom: '25px', lineHeight: '1.5' }}>
-          Unlock the ultimate maritime intelligence suite and enterprise-grade features for <b style={{ color: '#fff' }}>{companyName}</b>.
-        </p>
-
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginBottom: '25px' }}>
-          <div style={{ background: '#1e293b', padding: '15px', borderRadius: '12px', border: '1px solid #334155' }}>
-            <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#38bdf8', marginBottom: '4px' }}>✨ AI Route Optimization</div>
-            <div style={{ fontSize: '12px', color: '#94a3b8' }}>Powered by Qwen2.5 Engine for lightning-fast voyage planning.</div>
-          </div>
-          <div style={{ background: '#1e293b', padding: '15px', borderRadius: '12px', border: '1px solid #334155' }}>
-            <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#34d399', marginBottom: '4px' }}>🌍 Satellite AIS & Weather</div>
-            <div style={{ fontSize: '12px', color: '#94a3b8' }}>Real-time vessel tracking and live meteorological feeds.</div>
-          </div>
-          <div style={{ background: '#1e293b', padding: '15px', borderRadius: '12px', border: '1px solid #334155' }}>
-            <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#fbbf24', marginBottom: '4px' }}>🌱 Carbon Analytics</div>
-            <div style={{ fontSize: '12px', color: '#94a3b8' }}>Advanced emission reports and compliance forecasting.</div>
-          </div>
-          <div style={{ background: '#1e293b', padding: '15px', borderRadius: '12px', border: '1px solid #334155' }}>
-            <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#a78bfa', marginBottom: '4px' }}>🔒 Zero-Trust Security</div>
-            <div style={{ fontSize: '12px', color: '#94a3b8' }}>RBAC enforcement and dedicated 24/7 priority support.</div>
-          </div>
-        </div>
-
-        <div style={{ background: '#0f172a', padding: '15px', borderRadius: '12px', marginBottom: '25px', border: '1px solid #334155', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+    <div
+      className="upgrade-backdrop"
+      onMouseDown={(e) => {
+        pressedOnBackdrop.current =
+          e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (
+          pressedOnBackdrop.current &&
+          e.target === e.currentTarget
+        ) {
+          onClose();
+        }
+        pressedOnBackdrop.current = false;
+      }}
+    >
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="upgrade-modal-title"
+        tabIndex={-1}
+        className="upgrade-panel"
+      >
+        <header className="upgrade-header">
           <div>
-            <div style={{ fontSize: '12px', color: '#94a3b8' }}>Secure Hackathon Checkout</div>
-            <div style={{ fontSize: '14px', color: '#34d399', fontWeight: 'bold', marginTop: '2px' }}>•••• •••• •••• 4242 (Demo Card)</div>
+            <span className="upgrade-eyebrow">
+              PLAN & BILLING
+            </span>
+            <h2 id="upgrade-modal-title">
+              Upgrade your plan
+            </h2>
+            <p>
+              Advanced maritime intelligence and
+              operational visibility for{' '}
+              <strong>{companyName}</strong>.
+            </p>
           </div>
-          <div style={{ textAlign: 'right' }}>
-            <div style={{ fontSize: '18px', fontWeight: 'bold', color: '#38bdf8' }}>$499 <span style={{ fontSize: '12px', color: '#94a3b8' }}>/ month</span></div>
+
+          <button
+            type="button"
+            className="upgrade-close"
+            onClick={onClose}
+            aria-label="Close upgrade dialog"
+          >
+            ×
+          </button>
+        </header>
+
+        <div className="upgrade-section">
+          <div className="section-heading">
+            <h3>Enterprise capabilities</h3>
+            <span>Included in your plan</span>
+          </div>
+
+          <div className="feature-grid">
+            {features.map((feature) => (
+              <div
+                className="feature-item"
+                key={feature.title}
+              >
+                <span
+                  className="feature-check"
+                  aria-hidden="true"
+                >
+                  ✓
+                </span>
+                <div>
+                  <h4>{feature.title}</h4>
+                  <p>{feature.description}</p>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
-          <button onClick={onClose} style={{ background: '#1f2937', color: '#94a3b8', border: 'none', padding: '12px 20px', borderRadius: '8px', cursor: 'pointer', fontSize: '14px', fontWeight: 'bold' }}>Cancel</button>
-          <button onClick={onConfirm} style={{ background: '#2563eb', color: '#fff', border: 'none', padding: '12px 24px', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer', fontSize: '14px', boxShadow: '0 4px 12px rgba(37,99,235,0.4)' }}>Confirm Subscription ($499/mo)</button>
-        </div>
+        <section className="billing-summary">
+          <div className="billing-details">
+            <span className="billing-label">
+              SUBSCRIPTION
+            </span>
+            <strong>Enterprise Premium</strong>
+            <span className="billing-note">
+              Secure checkout · Demo payment method
+            </span>
+          </div>
+
+          <div className="billing-price">
+            <strong>$499</strong>
+            <span>/ month</span>
+          </div>
+        </section>
+
+        <footer className="upgrade-footer">
+          <button
+            type="button"
+            className="button-secondary"
+            onClick={onClose}
+          >
+            Cancel
+          </button>
+
+          <button
+            type="button"
+            className="button-primary"
+            onClick={onConfirm}
+          >
+            Confirm subscription
+            <span aria-hidden="true">→</span>
+          </button>
+        </footer>
+
+        <p className="upgrade-trust">
+          Demo checkout · No payment will be processed
+        </p>
       </div>
     </div>
   );

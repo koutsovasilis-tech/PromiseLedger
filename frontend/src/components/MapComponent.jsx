@@ -31,6 +31,7 @@ const chokepointLabel = (c) => c.split('_').map((w) => w.charAt(0).toUpperCase()
 
 const OPTION_STYLE = {
   'STANDARD': { label: '⚓ Standard', color: '#60a5fa', bg: '#1e3a8a', border: '#2563eb' },
+  'FASTEST': { label: '⚡ Fastest', color: '#f472b6', bg: '#831843', border: '#db2777' },
   'ECO-FRIENDLY': { label: '🌱 Eco-Friendly', color: '#34d399', bg: '#064e3b', border: '#059669' },
   'BUDGET-OPTIMIZED': { label: '💰 Budget', color: '#fbbf24', bg: '#78350f', border: '#d97706' },
 };

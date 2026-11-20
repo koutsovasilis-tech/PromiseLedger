@@ -54,6 +54,15 @@ export function localReply(question, ctx) {
   const route = `${ctx.origin} → ${ctx.destination}`;
   const eco = ctx.options.find((o) => o.name === 'ECO-FRIENDLY');
   const std = ctx.options.find((o) => o.name === 'STANDARD');
+  const fast = ctx.options.find((o) => o.name === 'FASTEST');
+
+  if (/(fast|quick|shortest|earliest)/.test(q) && fast) {
+    return (
+      `${route}, Fastest profile at ${fmt(fast.speed_knots, 1)} kn: ETA ${fmt(fast.eta_hours, 1)} h, ` +
+      `fuel ${fmt(fast.fuel_tons, 1)} t, CO₂ ${fmt(fast.co2_emissions_tons, 1)} t, total ${fmtUsd(fast.total_cost_usd)}.` +
+      (std ? ` Versus Standard: ${fmtSigned(fast.eta_hours - std.eta_hours, 1)} h, ${fmtSigned(fast.total_cost_usd - std.total_cost_usd)} USD.` : '')
+    );
+  }
 
   if (/(eco|standard|compare|budget)/.test(q) && eco && std) {
     return (

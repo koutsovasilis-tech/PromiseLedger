@@ -148,7 +148,7 @@ class VoyageCreate(BaseModel):
     origin: list[float] = Field(min_length=2, max_length=2)       # [lon, lat]
     destination: list[float] = Field(min_length=2, max_length=2)  # [lon, lat]
     active_blockages: list[str] = []
-    option: Literal["STANDARD", "ECO-FRIENDLY", "BUDGET-OPTIMIZED"] = "STANDARD"
+    option: Literal["STANDARD", "FASTEST", "ECO-FRIENDLY", "BUDGET-OPTIMIZED"] = "STANDARD"
     departed_at: datetime | None = None  # default: now
 
 

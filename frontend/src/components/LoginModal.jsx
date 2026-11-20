@@ -2,6 +2,7 @@
 import { memo, useEffect, useState } from 'react';
 import { Anchor, ArrowRight, Bot, Building2, Eye, EyeOff, Lock, Mail, Route, Wind } from 'lucide-react';
 import { PANEL } from './ui';
+import { isPremiumPlan, planDisplayName } from '../lib/auth';
 
 /* ---------- Presentation helpers (no auth logic lives here) ---------- */
 
@@ -14,9 +15,6 @@ const FEATURES = [
   { icon: Wind, title: 'Weather impact', text: 'Wind samples along the route feed speed, ETA and fuel.' },
   { icon: Bot, title: 'Live fleet and AI copilot', text: 'Follow a vessel on the map and ask questions in plain language.' },
 ];
-
-// "Enterprise Premium ($499/mo)" -> "Enterprise Premium"
-const planLabel = (plan) => (plan || '').replace(/\s*\(.*\)\s*$/, '');
 
 // Concentric range rings, bearing ticks every 5 degrees (major every 30).
 const TICKS = Array.from({ length: 72 }, (_, i) => {
@@ -111,7 +109,7 @@ export default function LoginView({
   password, setPassword,
   companyName, setCompanyName,
   isRegistering, setIsRegistering,
-  onLogin, dummyLogins
+  onLogin, dummyLogins, loginError = ''
 }) {
   const [showPassword, setShowPassword] = useState(false); // purely visual: reveals the typed text
 
@@ -211,6 +209,8 @@ export default function LoginView({
                 placeholder="••••••••"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+                aria-invalid={loginError ? 'true' : undefined}
+                aria-describedby={loginError ? 'login-error' : undefined}
                 className={`${INPUT} pr-12`}
               />
               <button
@@ -223,6 +223,12 @@ export default function LoginView({
                 {showPassword ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
               </button>
             </Field>
+
+            {loginError && (
+              <p id="login-error" role="alert" className="-mt-2 text-sm font-medium text-rose-300">
+                {loginError}
+              </p>
+            )}
 
             <button
               type="submit"
@@ -244,7 +250,7 @@ export default function LoginView({
             <div className="mt-4 flex flex-col gap-2">
               {dummyLogins.map((d, i) => {
                 const selected = email === d.email;
-                const premium = /enterprise/i.test(d.plan || '');
+                const premium = isPremiumPlan(d.plan);
                 return (
                   <button
                     key={i}
@@ -268,8 +274,8 @@ export default function LoginView({
                               premium ? 'border-cyan-400/40 text-cyan-300' : 'border-slate-700 text-slate-400'
                             }`}
                           >
-                            <span className="sm:hidden">{planLabel(d.plan).split(' ')[0]}</span>
-                            <span className="hidden sm:inline">{planLabel(d.plan)}</span>
+                            <span className="sm:hidden">{planDisplayName(d.plan).split(' ')[0]}</span>
+                            <span className="hidden sm:inline">{planDisplayName(d.plan)}</span>
                           </span>
                         )}
                       </span>

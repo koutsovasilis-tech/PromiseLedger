@@ -254,7 +254,7 @@ function Segmented({ labelId, options, value, onChange }) {
     <div
       role="radiogroup"
       aria-labelledby={labelId}
-      className="grid grid-cols-3 gap-1.5 rounded-lg border border-slate-700 bg-slate-950/70 p-1.5"
+      className="grid grid-cols-2 gap-1.5 rounded-lg border border-slate-700 bg-slate-950/70 p-1.5"
     >
       {options.map((o, i) => {
         const checked = o.key === value;

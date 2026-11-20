@@ -1,5 +1,5 @@
 // Static domain data + input parsing for the command center.
-import { Gauge, Leaf, Wallet } from 'lucide-react';
+import { Gauge, Leaf, Wallet, Zap } from 'lucide-react';
 
 /**
  * Quick-select ports, grouped by region. lat/lon in degrees.
@@ -80,6 +80,7 @@ export const CHOKEPOINTS = [
 /** Keys must match `options[].name` returned by the backend. */
 export const PROFILES = [
   { key: 'STANDARD', label: 'Standard', short: 'Standard', icon: Gauge },
+  { key: 'FASTEST', label: 'Fastest', short: 'Fastest', icon: Zap },
   { key: 'ECO-FRIENDLY', label: 'Eco-Friendly', short: 'Eco', icon: Leaf },
   { key: 'BUDGET-OPTIMIZED', label: 'Budget-Optimized', short: 'Budget', icon: Wallet },
 ];

@@ -172,7 +172,7 @@ function WeatherImpact({ weather }) {
 }
 
 /* ---------- Profile card ---------- */
-function ProfileCard({ profile, option, active, onSelect, plan, standard, cheapest, greenest, dimmed }) {
+function ProfileCard({ profile, option, active, onSelect, plan, standard, cheapest, greenest, fastest, dimmed }) {
   const detailsId = useId();
   const Icon = profile.icon;
   const deltaVsBest = option.total_cost_usd - cheapest.total_cost_usd;
@@ -194,6 +194,7 @@ function ProfileCard({ profile, option, active, onSelect, plan, standard, cheape
           <Icon className={`size-4 ${active ? 'text-cyan-300' : 'text-slate-400'}`} aria-hidden="true" />
           {profile.label}
           <span className="ml-auto flex gap-1.5">
+            {option.name === fastest.name && <Badge>Shortest ETA</Badge>}
             {option.name === cheapest.name && <Badge>Lowest cost</Badge>}
             {option.name === greenest.name && <Badge tone="emerald">Lowest CO₂</Badge>}
           </span>
@@ -245,6 +246,7 @@ export default function VoyageResultsPanel({ planner, onCollapse, chatOpen = fal
   const options = plan ? PROFILES.map((p) => [p, plan.options.find((o) => o.name === p.key)]).filter(([, o]) => o) : [];
   const cheapest = options.length ? options.reduce((a, b) => (b[1].total_cost_usd < a[1].total_cost_usd ? b : a))[1] : null;
   const greenest = options.length ? options.reduce((a, b) => (b[1].co2_emissions_tons < a[1].co2_emissions_tons ? b : a))[1] : null;
+  const fastest = options.length ? options.reduce((a, b) => (b[1].eta_hours < a[1].eta_hours ? b : a))[1] : null;
   const standard = plan?.options.find((o) => o.name === 'STANDARD');
 
   return (
@@ -288,7 +290,7 @@ export default function VoyageResultsPanel({ planner, onCollapse, chatOpen = fal
             )}
             <p className="text-sm font-medium text-slate-200">{error ? 'Route could not be planned' : 'Plan a route to compare profiles'}</p>
             <p className="text-xs text-slate-400">
-              {error ? 'See the message beside the Plan Route button.' : 'Cost, ETA, fuel and CO₂ appear here for Standard, Eco-Friendly and Budget-Optimized.'}
+              {error ? 'See the message beside the Plan Route button.' : 'Cost, ETA, fuel and CO₂ appear here for Standard, Fastest, Eco-Friendly and Budget-Optimized.'}
             </p>
           </div>
         )}
@@ -315,6 +317,7 @@ export default function VoyageResultsPanel({ planner, onCollapse, chatOpen = fal
                   standard={standard}
                   cheapest={cheapest}
                   greenest={greenest}
+                  fastest={fastest}
                   dimmed={loading}
                 />
               ))}

@@ -54,6 +54,7 @@ _SEAROUTE_LOCK = threading.Lock()
 
 # Option speeds as a fraction of the vessel's max speed.
 STANDARD_SPEED_FRACTION = 0.85
+FASTEST_SPEED_FRACTION = 1.0  # full speed: the shortest ETA the vessel can make
 ECO_SPEED_FRACTION = 0.65  # slow steaming
 
 CO2_TONS_PER_FUEL_TON = 3.114  # IMO factor for HFO/VLSFO
@@ -163,7 +164,7 @@ def plan_trip(origin: list[float], destination: list[float],
               time_cost_usd_per_hour: float | None = None,
               ship_type: str | None = None,
               fuel_type: str | None = None) -> dict:
-    """Route + weather-adjusted STANDARD / ECO / BUDGET options (blocking: does network I/O).
+    """Route + weather-adjusted STANDARD / FASTEST / ECO / BUDGET options (blocking: does network I/O).
 
     ETA and fuel of every option come from the cube-law model only. `ml_fuel_benchmark` is an extra,
     informational field (XGBoost, no speed input): it is computed once per route and never changes the options.
@@ -190,6 +191,7 @@ def plan_trip(origin: list[float], destination: list[float],
 
     specs = [
         ("STANDARD", STANDARD_SPEED_FRACTION * max_speed_knots),
+        ("FASTEST", FASTEST_SPEED_FRACTION * max_speed_knots),
         ("ECO-FRIENDLY", max(v_min, ECO_SPEED_FRACTION * max_speed_knots)),
         ("BUDGET-OPTIMIZED", budget_speed),
     ]
