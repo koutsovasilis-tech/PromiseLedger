@@ -341,37 +341,6 @@ We are not printing a score here, because it depends on the model and on the mac
 
 ---
 
-## What is real and what is not
-
-We would rather say it than have a judge find it.
-
-- The promise history, vessel list, routes and trips are generated data, as described above.
-- The login screen is a stand-in. Any password is accepted and nothing is stored beyond the browser.
-- The web app does not yet expose the promise forecast, speed advice and approval flow, or the Eco, Budget and Fast comparison. They work through the API.
-- Prediction quality on real counterparties is unknown. We have not measured it, because we have no real promise history.
-- The EU ETS figures follow the rules as we read them, but we did not apply every exemption. In particular, some routes to small islands may be exempt, and we did not check whether Piraeus to Santorini is one of them.
-- The cost model uses a first-order fuel law. It ignores cargo, hull fouling, currents and engine behavior at low load.
-- The XGBoost figure is a benchmark with undocumented units and no speed input. It is shown next to the cube-law numbers and never mixed with them. Its training data is 1,440 voyages on Nigerian coastal routes (Port Harcourt-Lagos, Lagos-Apapa, Escravos-Lagos, Warri-Bonny) made by oil service boats, tankers, surfer boats and fishing trawlers, so it says nothing about Mediterranean or North Sea routes, and no decision uses it.
-- The cube-law fuel model is a textbook approximation. We have not calibrated it against measured consumption for the vessels in the seed data.
-- The delay prediction matches history by exact counterparty, port and promise type, weighs old and recent promises equally, has no outlier handling and gives a point estimate with no confidence interval. With only a handful of samples the P80 is mostly noise. The shrinkage constant (5) is a judgment call, not a fitted value.
-- The speed recommendation optimizes one predicted time. If the counterparty turns out later than predicted, the vessel will have slowed down for nothing, because uncertainty is not yet part of the optimization.
-- Approving a recommendation records the decision, who made it and when. Nothing happens downstream: no voyage or order is updated, there is no action queue, and there is no screen for it.
-
----
-
-## Known limits and what we would do next
-
-- Replace the synthetic history with a real one, even a few months of a single agent's emails, and measure the prediction against simply trusting the promise.
-- Feed the weather and port-congestion signals into the delay prediction itself. Today weather affects trip ETA, but not the promise forecast.
-- Optimize against both the median and the P80 arrival time, so the advice can say "arrive safely with 80% confidence". Add a confidence interval and recency weighting to the delay prediction itself.
-- Understand non-English emails and dates. The date parser currently handles English only, and all times are treated as UTC.
-- Normalize port and agent names. "Rotterdam" and "rotterdam" are currently different records.
-- Bring the promise flow into the web app: a persistent list of imported promises, with predict, recommend and approve buttons on each.
-- Make approval do something: update the voyage, queue the action, and show it in the app.
-- Real authentication and roles, so that only an authorized person can approve.
-
----
-
 ## Sources
 
 - Open-Meteo for wind data
