@@ -1,8 +1,54 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useId, useRef, useState } from 'react';
-import { Bot, MessageSquare, Send, X } from 'lucide-react';
+import { Bot, ChevronRight, MessageSquare, Send, X } from 'lucide-react';
 import { API_URL } from '../lib/api';
 import { CHAT_HEIGHT, CHAT_WINDOW, IconButton, PANEL, PanelHeader } from './ui';
+
+const LLM_UNAVAILABLE = 'LLM service unavailable or timed out. Please check Ollama status and retry.';
+
+const formatCell = (v) => (v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+
+/** Collapsible grounding drawer: the exact SQL that was executed and the rows it returned. */
+function SqlDrawer({ sql, rows, rowCount }) {
+  const columns = rows.length ? Object.keys(rows[0]) : [];
+  return (
+    <details className="group mt-3 rounded-lg border border-slate-700 bg-slate-950/60 text-xs">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 font-semibold text-cyan-300 hover:text-cyan-200 [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="size-4 transition-transform group-open:rotate-90" aria-hidden="true" />
+        View SQL &amp; Rows ({rowCount})
+      </summary>
+      <div className="space-y-3 border-t border-slate-800 p-3">
+        <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-slate-900 p-2 font-mono text-[11px] leading-relaxed text-slate-200">
+          {sql}
+        </pre>
+        {rows.length > 0 ? (
+          <div className="max-h-48 overflow-auto rounded-md border border-slate-800">
+            <table className="w-full border-collapse text-left text-[11px]">
+              <thead className="sticky top-0 bg-slate-900 text-slate-300">
+                <tr>
+                  {columns.map((c) => (
+                    <th key={c} scope="col" className="whitespace-nowrap px-2 py-1 font-semibold">{c}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="text-slate-200">
+                {rows.map((row, i) => (
+                  <tr key={i} className="border-t border-slate-800">
+                    {columns.map((c) => (
+                      <td key={c} className="whitespace-nowrap px-2 py-1">{formatCell(row[c])}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-slate-400">The query returned no rows.</p>
+        )}
+      </div>
+    </details>
+  );
+}
 
 /**
  * AI Operations Hub. A launcher in the bottom-right corner opens a window that grows upward from that corner, so it never
@@ -39,40 +85,26 @@ export default function ChatComponent({ open, onOpen, onClose, id }) {
     setInput('');
 
     try {
-
       const response = await fetch(`${API_URL}/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question: userText })
       });
 
-      if (!response.ok) throw new Error('LLM unavailable');
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
       const data = await response.json();
 
-
-      const aiText = data.answer || "Επιτυχής λήψη δεδομένων.";
-
-      setMessages(prev => [...prev, { sender: 'ai', text: aiText }]);
-
+      setMessages(prev => [...prev, {
+        sender: 'ai',
+        text: data.answer || 'The assistant returned an empty response.',
+        sql: data.sql || null,
+        rows: Array.isArray(data.rows) ? data.rows : [],
+        rowCount: data.row_count ?? (Array.isArray(data.rows) ? data.rows.length : 0),
+      }]);
     } catch (error) {
-      console.warn("Backend LLM unreachable, using fallback simulation:", error);
-
-
-      let aiResponse = "Το σύστημα ανέλυσε τα δεδομένα τηλεμετρίας του στόλου σε πραγματικό χρόνο.";
-      const lower = userText.toLowerCase();
-
-      if (lower.includes('καυσιμ') || lower.includes('fuel') || lower.includes('co2')) {
-        aiResponse = "🌱 Βρέθηκε βέλτιστη διαδρομή Eco-Optimized. Η κατανάλωση μειώθηκε κατά 18.4% με χρήση εναλλακτικού διάπλου μέσω Μήλου.";
-      } else if (lower.includes('ταχυτ') || lower.includes('speed') || lower.includes('blue star')) {
-        aiResponse = "🚢 Το M/V Blue Star 1 κινείται με 18.5 knots στο Αιγαίο. Η μηχανή λειτουργεί σε βέλτιστο φάσμα ισχύος.";
-      } else if (lower.includes('security') || lower.includes('rbac') || lower.includes('ασφαλ')) {
-        aiResponse = "🔒 Το σύστημα προστατεύεται από Zero-Trust architecture και RBAC. Όλα ταξιδιωτικά logs είναι κρυπτογραφημένα.";
-      } else if (lower.includes('cost') || lower.includes('τιμ') || lower.includes('budget')) {
-        aiResponse = "💰 Η οικονομικότερη διαδρομή περιλαμβάνει στάσεις σε Σύρο και Νάξο, εξοικονομώντας περίπου €540 σε λιμενικά τέλη.";
-      }
-
-      setMessages(prev => [...prev, { sender: 'ai', text: aiResponse }]);
+      console.warn('Chat request failed:', error);
+      setMessages(prev => [...prev, { sender: 'ai', text: LLM_UNAVAILABLE, error: true }]);
     }
   };
 
@@ -115,13 +147,18 @@ export default function ChatComponent({ open, onOpen, onClose, id }) {
         {messages.map((msg, index) => (
           <div
             key={index}
-            className={`max-w-[85%] rounded-xl px-4 py-3 text-sm leading-relaxed ${
+            className={`max-w-[92%] rounded-xl px-4 py-3 text-sm leading-relaxed ${
               msg.sender === 'user'
                 ? 'self-end bg-cyan-400 text-slate-950'
-                : 'self-start border border-slate-700 bg-slate-800/70 text-slate-100'
+                : msg.error
+                  ? 'self-start border border-red-400/50 bg-red-950/40 text-red-100'
+                  : 'self-start border border-slate-700 bg-slate-800/70 text-slate-100'
             }`}
           >
             {msg.text}
+            {msg.sender === 'ai' && !msg.error && msg.sql && (
+              <SqlDrawer sql={msg.sql} rows={msg.rows ?? []} rowCount={msg.rowCount ?? 0} />
+            )}
           </div>
         ))}
         <div ref={endRef} />
