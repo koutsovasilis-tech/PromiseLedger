@@ -23,9 +23,10 @@ Team: `George-Anastasios Koutsovasilis, Sotiris Papaswthriou, Alexandros Drakopo
 8. [Run it](#run-it)
 9. [Try the promise flow](#try-the-promise-flow)
 10. [Tests](#tests)
-11. [What is real and what is not](#what-is-real-and-what-is-not)
-12. [Known limits and what we would do next](#known-limits-and-what-we-would-do-next)
-13. [Sources](#sources)
+11. [Evaluation](#evaluation)
+12. [What is real and what is not](#what-is-real-and-what-is-not)
+13. [Known limits and what we would do next](#known-limits-and-what-we-would-do-next)
+14. [Sources](#sources)
 
 ---
 
@@ -117,6 +118,8 @@ Alerts go out through Pushover. The most serious ones use Pushover's emergency p
 
 The chat turns a plain-language question into SQL, runs it, and answers from the rows it got back. Every answer shows the SQL and the rows underneath, so you can see where it came from. If the database has no matching rows, it says so.
 
+Totals, averages, medians and percentiles are computed by the query, not by the model. The model that writes the answer is given the rows as JSON together with the total row count, is shown at most the first 50 rows, and is told to use only numbers that appear in them. Questions such as "what is the median delay at Rotterdam?" or "how many promises are due in the next 14 days?" work because the query may use `percentile_cont`, `now()`, `stddev`, `string_agg` and similar functions.
+
 ### Keeps a person in the loop and learns from outcomes
 
 Recommendations are saved as pending. A person approves or rejects each one, and the decision, who made it and when are stored. When the real event happens, entering the actual time feeds the ledger, and the scoreboard shows how often promises held within an hour.
@@ -150,7 +153,7 @@ The pure calculations (fuel physics, speed optimization, carbon cost, delay stat
 
 **The model runs on the machine.** Emails stay local. We use `qwen2.5:7b` through Ollama, so there is no per-request cost and it works offline once the model is downloaded.
 
-**The chat cannot hurt the database.** Generated SQL is parsed and rejected unless it is a single SELECT on an allowed table, with a row limit. It then runs under a separate read-only database user with a statement timeout, and column permissions hide the stored raw email text from that user.
+**The chat cannot hurt the database.** Generated SQL is parsed and rejected unless it is a single SELECT on an allowed table, with a row limit, and it may only call functions from a fixed list (aggregates, date functions, `percentile_cont` and similar). Functions that read files, sleep, generate rows or inspect the server are refused. It then runs under a separate read-only database user with a statement timeout, and column permissions hide the stored raw email text from that user.
 
 **Sparse history is handled explicitly.** A new agent should not be judged on three data points. The prediction blends their record with the port's, and shows how many samples each side contributed.
 
@@ -324,6 +327,20 @@ docker compose exec api sh -c "pip install -q pytest && python -m pytest"
 
 ---
 
+## Evaluation
+
+The two features that depend on the language model have a small golden set in `backend/scripts/eval_golden.py`: 15 questions for the chat and 11 emails for the extractor. Run it inside the API container once the model is ready:
+
+```
+docker compose exec api python -m scripts.eval_golden
+```
+
+For the chat it runs a reference SQL query on the same database and compares the rows with what the chat returned (execution accuracy). The reference queries pass through the same safety validator as generated ones, so a validator that is too strict shows up as a failure. For the extractor it checks counterparty, type, port, promise type and the final promised time, and reports the review flag separately.
+
+We are not printing a score here, because it depends on the model and on the machine. Run it to see the current numbers. The sets are small, so read the percentages as a smoke signal and not as a benchmark.
+
+---
+
 ## What is real and what is not
 
 We would rather say it than have a judge find it.
@@ -334,7 +351,11 @@ We would rather say it than have a judge find it.
 - Prediction quality on real counterparties is unknown. We have not measured it, because we have no real promise history.
 - The EU ETS figures follow the rules as we read them, but we did not apply every exemption. In particular, some routes to small islands may be exempt, and we did not check whether Piraeus to Santorini is one of them.
 - The cost model uses a first-order fuel law. It ignores cargo, hull fouling, currents and engine behavior at low load.
-- The XGBoost figure is a benchmark with undocumented units and no speed input. It is shown next to the cube-law numbers and never mixed with them.
+- The XGBoost figure is a benchmark with undocumented units and no speed input. It is shown next to the cube-law numbers and never mixed with them. Its training data is 1,440 voyages on Nigerian coastal routes (Port Harcourt-Lagos, Lagos-Apapa, Escravos-Lagos, Warri-Bonny) made by oil service boats, tankers, surfer boats and fishing trawlers, so it says nothing about Mediterranean or North Sea routes, and no decision uses it.
+- The cube-law fuel model is a textbook approximation. We have not calibrated it against measured consumption for the vessels in the seed data.
+- The delay prediction matches history by exact counterparty, port and promise type, weighs old and recent promises equally, has no outlier handling and gives a point estimate with no confidence interval. With only a handful of samples the P80 is mostly noise. The shrinkage constant (5) is a judgment call, not a fitted value.
+- The speed recommendation optimizes one predicted time. If the counterparty turns out later than predicted, the vessel will have slowed down for nothing, because uncertainty is not yet part of the optimization.
+- Approving a recommendation records the decision, who made it and when. Nothing happens downstream: no voyage or order is updated, there is no action queue, and there is no screen for it.
 
 ---
 
@@ -342,10 +363,11 @@ We would rather say it than have a judge find it.
 
 - Replace the synthetic history with a real one, even a few months of a single agent's emails, and measure the prediction against simply trusting the promise.
 - Feed the weather and port-congestion signals into the delay prediction itself. Today weather affects trip ETA, but not the promise forecast.
-- Optimize against both the median and the P80 arrival time, so the advice can say "arrive safely with 80% confidence".
+- Optimize against both the median and the P80 arrival time, so the advice can say "arrive safely with 80% confidence". Add a confidence interval and recency weighting to the delay prediction itself.
 - Understand non-English emails and dates. The date parser currently handles English only, and all times are treated as UTC.
 - Normalize port and agent names. "Rotterdam" and "rotterdam" are currently different records.
 - Bring the promise flow into the web app: a persistent list of imported promises, with predict, recommend and approve buttons on each.
+- Make approval do something: update the voyage, queue the action, and show it in the app.
 - Real authentication and roles, so that only an authorized person can approve.
 
 ---
